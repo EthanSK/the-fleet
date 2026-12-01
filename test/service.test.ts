@@ -53,6 +53,19 @@ test('pending results block managed availability without blocking direct SSH res
   } finally { f.cleanup(); }
 });
 
+test('incomplete optional storage inventory stays explicit without refusing available capacity', async () => {
+  const f = fixture();
+  const coordinator = new Coordinator(f.paths, { ...f.dependencies,
+    inspect: async (machine) => ({ ...await f.dependencies.inspect(machine),
+      recent: { lock: { state: 'free' }, jobs: [], caches: [], storageInventoryComplete: false } }) });
+  try {
+    const state = await coordinator.state(true) as { workers: { available: boolean; storageInventoryComplete: boolean; jobsKiB?: number }[] };
+    assert.equal(state.workers[0]?.storageInventoryComplete, false);
+    assert.equal(state.workers[0]?.available, true);
+    assert.equal(state.workers[0]?.jobsKiB, undefined);
+  } finally { f.cleanup(); }
+});
+
 test('concurrent apps and aliases cannot both reserve one physical machine', async () => {
   const f = fixture();
   try {

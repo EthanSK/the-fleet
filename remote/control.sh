@@ -54,7 +54,6 @@ case "$ACTION" in
     printf 'lock=%s\n' "$(fr_lock_state)"
     fr_shared_states
     if [ -d "$FR_ROOT/jobs" ]; then
-      printf 'jobs_kb=%s\n' "$(du -sk "$FR_ROOT/jobs" 2>/dev/null | awk '{print $1}')"
       _count=0
       for _name in $(ls -1t "$FR_ROOT/jobs" 2>/dev/null); do
         fr_is_job_id "$_name" || continue
@@ -68,12 +67,50 @@ case "$ACTION" in
           "$(fr_kv_get "$_result" label)"
       done
     fi
-    if [ -d "$FR_ROOT/cache" ]; then
-      for _cache in "$FR_ROOT"/cache/*; do
-        [ -d "$_cache" ] || continue
-        printf 'cache=%s %s\n' "${_cache##*/}" "$(du -sk "$_cache" 2>/dev/null | awk '{print $1}')"
-      done
-    fi
+    # Optional disk counts must not turn a reachable ship into a transport
+    # timeout. One budget covers all scans; subprocess.run kills and reaps
+    # only its own du on expiry. Never publish a failed/partial du total.
+    # Found and fixed by GPT-6.1 Sol.
+    python3 - "$FR_ROOT" <<'FLEET_STATUS_DISK_PY'
+import pathlib
+import subprocess
+import sys
+import time
+
+root = pathlib.Path(sys.argv[1])
+deadline = time.monotonic() + 5
+entries: list[tuple[str, str, pathlib.Path]] = []
+complete = True
+try:
+    if (root / 'jobs').is_dir():
+        entries.append(('jobs_kb', '', root / 'jobs'))
+    if (root / 'cache').is_dir():
+        entries.extend(('cache', path.name, path) for path in sorted((root / 'cache').iterdir()) if path.is_dir())
+except OSError:
+    complete = False
+for kind, name, path in entries:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        complete = False
+        break
+    try:
+        result = subprocess.run(['du', '-sk', str(path)], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=remaining)
+    except subprocess.TimeoutExpired:
+        complete = False
+        break
+    except OSError:
+        complete = False
+        continue
+    fields = result.stdout.split(None, 1)
+    if result.returncode != 0 or not fields or not fields[0].isdigit():
+        complete = False
+        continue
+    size = int(fields[0])
+    print(f'jobs_kb={size}' if kind == 'jobs_kb' else f'cache={name} {size}')
+print(f'inventory_complete={int(complete)}')
+FLEET_STATUS_DISK_PY
     ;;
   cancel)
     if [ -z "$EXPECTED_JOB" ] && [ "$(fr_lock_state)" = free ]; then

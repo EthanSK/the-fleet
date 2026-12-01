@@ -30,6 +30,7 @@ export interface RemoteStatus {
   readonly lock: LockState;
   readonly sharedLocks?: readonly LockState[];
   readonly jobsKiB?: number;
+  readonly storageInventoryComplete?: boolean;
   readonly jobs: readonly RemoteJobSummary[];
   readonly caches: readonly { readonly name: string; readonly kib: number }[];
 }
@@ -40,6 +41,7 @@ export async function fetchStatus(transport: Transport, machine: Machine): Promi
   let lock: LockState = { state: 'free' };
   const sharedLocks: LockState[] = [];
   let jobsKiB: number | undefined;
+  let storageInventoryComplete: boolean | undefined;
   const jobs: RemoteJobSummary[] = [];
   const caches: { name: string; kib: number }[] = [];
   for (const line of result.stdout.split('\n')) {
@@ -53,6 +55,7 @@ export async function fetchStatus(transport: Transport, machine: Machine): Promi
       if (shared.state !== 'free') sharedLocks.push(shared);
     }
     if (key === 'jobs_kb') jobsKiB = Number(value);
+    if (key === 'inventory_complete' && (value === '0' || value === '1')) storageInventoryComplete = value === '1';
     if (key === 'job') {
       const [jobId = '', reason = '', exitCode = '-', started = '-', ended = '-', label = ''] = value.split(' ');
       const startedEpoch = Number(started);
@@ -71,7 +74,9 @@ export async function fetchStatus(transport: Transport, machine: Machine): Promi
       caches.push({ name, kib: Number(kib) });
     }
   }
-  return { lock, sharedLocks, jobs, caches, ...(jobsKiB === undefined || !Number.isFinite(jobsKiB) ? {} : { jobsKiB }) };
+  return { lock, sharedLocks, jobs, caches,
+    ...(storageInventoryComplete === undefined ? {} : { storageInventoryComplete }),
+    ...(jobsKiB === undefined || !Number.isFinite(jobsKiB) ? {} : { jobsKiB }) };
 }
 
 export interface ControlResult {

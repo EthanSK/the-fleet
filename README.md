@@ -356,6 +356,12 @@ Work tab lists simultaneous operations; ship cards identify an active shared
 job, and Overview uses the coordinator's capacity decision for its available
 ship count. No slot editor or multi-assignment ship-detail layout is added.
 
+Status counts job/cache storage only within a shared five-second budget. Slow
+or failed size scans leave those sizes unknown while locks and recent results
+still return. State marks this as `storageInventoryComplete: false`; it does
+not mean zero storage or unavailable job capacity. These best-effort inventory
+counts do not change admission, cache-retention or artifact-size checks.
+
 ## Ship inspection and safe cleanup
 
 `state --fresh` remains read-only. It now includes the top 20 processes by resident

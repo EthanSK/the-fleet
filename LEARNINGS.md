@@ -1,5 +1,7 @@
 # Fleet Runner lessons
 
+- A reachable ship can time out during status inventory rather than SSH setup. On a real M1, jobs/cache `du` scans took 19/3/30 seconds while a harmless command on the same paired route returned in 0.52 seconds. Bound optional status size scans together, kill/reap only their own counter on expiry, omit failed totals and expose incomplete inventory separately from admission. Keep ownership/results independent of these counts; never infer a Tailscale outage from the generic 45-second command deadline alone.
+
 - Noninteractive SwiftPM checks of this project's public Sparkle download can stop before testing because the worker's Keychain is locked. Use SwiftPM's documented --disable-keychain for that public-dependency check instead of unlocking or changing credentials. The desktop profile carries the option; its real Mini run completed with no failures.
 
 - launchd resolves a relative program using its system PATH, rather than the job's EnvironmentVariables PATH. Record Python's absolute sys.executable during service installation, as the CLI already does for Node with process.execPath. Fresh bootstrap rejected relative python3 with error 5 on a Homebrew controller; an absolute interpreter registered successfully. Resolve through Python itself so a pyenv shim is not mistaken for the interpreter.

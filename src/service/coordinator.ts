@@ -296,7 +296,8 @@ export class Coordinator {
           ...(report ? { health: { ...report, tools: Object.fromEntries(report.tools) } } : {}),
           ...(report ? { memoryAssessment: assessMemory(report) } : {}),
           ...(this.maintenance.has(machine.id) ? { maintenance: this.maintenance.get(machine.id) } : {}),
-          ...(recent ? { recentJobs: recent.jobs, caches: recent.caches, jobsKiB: recent.jobsKiB } : {}),
+          ...(recent ? { recentJobs: recent.jobs, caches: recent.caches, jobsKiB: recent.jobsKiB,
+            storageInventoryComplete: recent.storageInventoryComplete } : {}),
           ...(reservation ? { reservation: this.view(reservation) } : {}),
         };
       }),
