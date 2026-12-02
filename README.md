@@ -326,6 +326,17 @@ an explicit state-home override relocates it with the rest of that state.
 Cache usage stays protected through uploads and job
 children. Post-job retention can evict an over-limit cache only after its last
 user leaves; the limit is a retention cap, not a hard concurrent disk quota.
+For a work root on a sparse disk image, deleting jobs releases space inside the
+image. The image can keep unused bands allocated on its backing drive.
+`node bin/compact-worker-image.ts <machine>` reads both measurements.
+With `--apply`, it uses the existing coordinator drain and activates only after
+the worker is idle. A configured Colima Docker profile is paused and resumed
+only if its endpoint matches and no containers or Kubernetes are running;
+its file share otherwise pins the image. It then detaches normally, runs native `hdiutil compact`,
+restores the same volume UUID and releases the reservation. Busy workers are
+deferred. A failed restoration retains the reservation and its private recovery
+receipt in the Fleet state home. Run this foreground command during an
+authorized maintenance review when unused image allocation has grown materially.
 Use immutable/versioned executable paths or setup-only locks when two versions
 would otherwise replace each other's binaries. Do not opt in an unsafe tool.
 
