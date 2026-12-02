@@ -42,7 +42,7 @@ if worker != os.path.join(job, 'meta', 'rsync-worker.py') or os.path.islink(work
     refuse('worker path is invalid')
 child = subprocess.Popen([sys.executable, worker, job, str(guard), *arguments], start_new_session=True, pass_fds=(guard,))
 owner = os.path.join(job, 'upload.owner')
-started = ' '.join(subprocess.run(['ps', '-o', 'lstart=', '-p', str(child.pid)], text=True, capture_output=True).stdout.split())
+started = process_start_identity(child.pid)
 with open(owner + '.tmp', 'w') as output:
     output.write('job_pgid=%s\njob_start=%s\njob_dir=%s\n' % (child.pid, started, job))
 os.replace(owner + '.tmp', owner)

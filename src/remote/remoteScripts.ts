@@ -18,7 +18,7 @@ const REMOTE_DIRECTORY = new URL('../../remote/', import.meta.url);
 function loadScript(name: 'supervisor.sh' | 'preflight.sh' | 'control.sh'): string {
   const library = readFileSync(fileURLToPath(new URL('lib.sh', REMOTE_DIRECTORY)), 'utf8');
   const script = readFileSync(fileURLToPath(new URL(name, REMOTE_DIRECTORY)), 'utf8');
-  return `${library}\n${script}`;
+  return `FR_PROCESS_IDENTITY_CODE=${shellQuote(processIdentitySource())}\n${library}\n${script}`;
 }
 
 function guardedCommand(machine: Machine, mode: 'supervisor' | 'shared' | 'clear', script: string, name: string, args: string[]): string {
@@ -80,8 +80,18 @@ export function controlCommand(machine: Machine, action: ControlAction, expected
  * src/meta yet, so an upload can never overwrite another checkout.
  */
 export function uploadCommand(jobDirectory: string): string {
-  const script = readFileSync(fileURLToPath(new URL('upload.py', REMOTE_DIRECTORY)), 'utf8');
+  const script = trackedProcessPythonScript('upload.py');
   return ['python3', '-c', shellQuote(script), shellQuote(jobDirectory)].join(' ');
+}
+
+/** Compose the one process-identity original into disposable launchers. — GPT-6.1 Sol */
+export function trackedProcessPythonScript(name: 'upload.py' | 'finalize.py' | 'rsync_receive.py'): string {
+  return `${processIdentitySource()}\n${readFileSync(new URL(name, REMOTE_DIRECTORY), 'utf8')}`;
+}
+
+/** Shell inspection and Python launchers must compare the same identity. — GPT-6.1 Sol */
+function processIdentitySource(): string {
+  return readFileSync(new URL('process_identity.py', REMOTE_DIRECTORY), 'utf8');
 }
 
 export function rsyncReceiverCommand(jobDirectory: string): string {

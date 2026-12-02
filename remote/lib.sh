@@ -61,10 +61,19 @@ fr_kv_get() {
   return 1
 }
 
-# Process start time with whitespace normalized; empty when the pid is gone.
+# Stable platform process identity; empty when it cannot be verified. — GPT-6.1 Sol
 fr_proc_start() {
-  [ -n "$1" ] || return 0
-  ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//'
+  fr_is_uint "$1" || return 0
+  python3 -c "$FR_PROCESS_IDENTITY_CODE
+print(process_start_identity(int(sys.argv[1])))" "$1"
+}
+
+# Keep legacy owners readable while new Linux jobs use kernel identity. — GPT-6.1 Sol
+fr_proc_matches() {
+  fr_is_uint "$1" || return 1
+  [ -n "$2" ] || return 1
+  python3 -c "$FR_PROCESS_IDENTITY_CODE
+sys.exit(0 if process_identity_matches(int(sys.argv[1]), sys.argv[2]) else 1)" "$1" "$2"
 }
 
 # True while any non-zombie process remains in process group $1.
@@ -115,7 +124,7 @@ fr_shared_states() {
       _start=$(fr_kv_get "$_shared/owner" supervisor_start)
       # Only a verified living supervisor can classify CPU work as managed.
       # Orphaned/stale PGIDs may have been reused by unrelated processes.
-      if [ -n "$_start" ] && [ "$(fr_proc_start "$_pid")" = "$_start" ]; then
+      if fr_proc_matches "$_pid" "$_start"; then
         printf 'managed_pgid=%s\n' "$(fr_kv_get "$_shared/owner" job_pgid)"
       fi )
   done
@@ -149,7 +158,7 @@ fr_lock_state() {
   _fr_sup_pid=$(fr_kv_get "$_fr_owner" supervisor_pid)
   _fr_sup_start=$(fr_kv_get "$_fr_owner" supervisor_start)
   _fr_pgid=$(fr_kv_get "$_fr_owner" job_pgid)
-  if [ -n "$_fr_sup_pid" ] && [ -n "$_fr_sup_start" ] && [ "$(fr_proc_start "$_fr_sup_pid")" = "$_fr_sup_start" ]; then
+  if fr_proc_matches "$_fr_sup_pid" "$_fr_sup_start"; then
     printf 'busy %s %s %s\n' "${_fr_job:--}" "${_fr_started:--}" "${_fr_label:--}"
     return 0
   fi

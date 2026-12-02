@@ -37,7 +37,7 @@ fr_group_is_job() {
   _owner=$2
   _recorded_start=$(fr_kv_get "$_owner" job_start)
   _job_dir=$(fr_kv_get "$_owner" job_dir)
-  if [ -n "$_recorded_start" ] && [ "$(fr_proc_start "$_pgid")" = "$_recorded_start" ]; then
+  if fr_proc_matches "$_pgid" "$_recorded_start"; then
     return 0
   fi
   [ -n "$_job_dir" ] || return 1

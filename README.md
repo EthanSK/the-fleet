@@ -80,6 +80,14 @@ Requires Node 22.18+, Python 3 and SSH on the controller. Ships need Bash,
 Python 3, tar and the tools their jobs use. The supervisor supports macOS and
 Linux; each actual ship/toolchain still needs qualification.
 
+Process owners use a platform start identity. On Linux this combines the
+kernel's process start ticks with the boot ID, so wall-clock corrections do
+not make a living supervisor appear orphaned. macOS keeps its existing
+normalized `ps` start value. Older owner records remain readable in their
+original format; installing a new controller never rewrites an active job's
+ownership record. The identity helper has one source and is composed into
+the inline supervisor checks, upload receivers and finalizers.
+
 ```sh
 npm ci
 npm link

@@ -27,7 +27,7 @@ def interrupt(signum, frame):
 for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
     signal.signal(signum, interrupt)
 child = subprocess.Popen(['tar', '-xpf', '-'], cwd=job, start_new_session=True, pass_fds=(guard,))
-started = ' '.join(subprocess.run(['ps', '-o', 'lstart=', '-p', str(child.pid)], text=True, capture_output=True).stdout.split())
+started = process_start_identity(child.pid)
 owner = os.path.join(job, 'upload.owner')
 with open(owner + '.tmp', 'w') as output:
     output.write('job_pgid=%s\njob_start=%s\njob_dir=%s\n' % (child.pid, started, job))

@@ -70,7 +70,7 @@ with (job / 'finalizer.log').open('ab') as log:
     child = subprocess.Popen(['/bin/bash', str(job / 'meta/finalizer.sh')], cwd=job / 'src',
                              env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                              start_new_session=True, pass_fds=descriptors, preexec_fn=reset_signals)
-    started = subprocess.run(['ps', '-o', 'lstart=', '-p', str(child.pid)], capture_output=True, text=True).stdout.strip()
+    started = process_start_identity(child.pid)
     (job / 'finalizer.owner').write_text(f'job_pgid={child.pid}\njob_start={started}\njob_dir={job}\n')
     timed_out = False
     try:

@@ -14,6 +14,7 @@ import { testEnvironment, testMachine, waitUntil, writeFiles } from './helpers/f
 import { RsyncTransport } from './helpers/rsyncTransport.ts';
 import { rsyncFileCacheArguments } from '../src/transport/rsyncArguments.ts';
 import { sourceStageRoot } from '../src/run/sourceStage.ts';
+import { trackedProcessPythonScript } from '../src/remote/remoteScripts.ts';
 
 function setup(command = 'echo tests 1', extra: Record<string, unknown> = {}) {
   const env = testEnvironment();
@@ -92,7 +93,8 @@ test('rsync receiver explains terminal refusal and worker signal while preservin
     mkdirSync(join(job, 'meta'), { recursive: true });
     writeFileSync(join(job, '.fleet-job'), '');
     writeFileSync(join(job, 'result'), 'reason=aborted\n');
-    const receiver = new URL('../remote/rsync_receive.py', import.meta.url).pathname;
+    const receiver = join(job, 'meta/rsync-receive.py');
+    writeFileSync(receiver, trackedProcessPythonScript('rsync_receive.py'));
     const worker = join(job, 'meta/rsync-worker.py');
     const refused = spawnSync('python3', ['-B', receiver, job, worker], { encoding: 'utf8' });
     assert.equal(refused.status, 73);

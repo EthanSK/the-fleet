@@ -29,7 +29,7 @@ import { EXIT_CODES, FleetError, RunNotStartedError, usageError } from '../error
 import type { StatePaths } from '../paths.ts';
 import { ensureSourceStageRoot } from './sourceStage.ts';
 import type { LoadedProject } from '../registry.ts';
-import { supervisorCommand, uploadCommand } from '../remote/remoteScripts.ts';
+import { supervisorCommand, uploadCommand, trackedProcessPythonScript } from '../remote/remoteScripts.ts';
 import { parseFields } from '../remote/supervisorStream.ts';
 import type { Machine } from '../schema/machines.ts';
 import type { Profile } from '../schema/manifest.ts';
@@ -162,7 +162,7 @@ export function uploadMembers(plan: SnapshotPlan, profile: Profile, script: stri
     if (finalizerScript === undefined) throw usageError('Finalizer script was not planned.');
     members.push(text('meta/finalizer.sh', finalizerScript, 0o755));
     members.push(text('meta/finalizer-seconds', `${profile.finalizer.timeoutSeconds}\n`));
-    members.push(text('meta/finalize.py', readFileSync(new URL('../../remote/finalize.py', import.meta.url), 'utf8')));
+    members.push(text('meta/finalize.py', trackedProcessPythonScript('finalize.py')));
   }
   if (profile.artifacts.length > 0) {
     members.push(text('meta/artifacts', `${profile.artifacts.join('\n')}\n`));
@@ -340,7 +340,7 @@ async function executeProfile(request: RunRequest, sessionStarting: () => void):
         const metadata = members.filter((member) => member.kind === 'data');
         metadata.push({ kind: 'data', name: 'meta/source-sync.json', mode: 0o600, data: Buffer.from(JSON.stringify(configuration)) });
         metadata.push({ kind: 'data', name: 'meta/source-rsync', mode: 0o600, data: Buffer.from(plan.digest) });
-        metadata.push({ kind: 'data', name: 'meta/rsync-receive.py', mode: 0o600, data: readFileSync(new URL('../../remote/rsync_receive.py', import.meta.url)) });
+        metadata.push({ kind: 'data', name: 'meta/rsync-receive.py', mode: 0o600, data: Buffer.from(trackedProcessPythonScript('rsync_receive.py')) });
         metadata.push({ kind: 'data', name: 'meta/rsync-worker.py', mode: 0o600, data: readFileSync(new URL('../../remote/rsync_worker.py', import.meta.url)) });
         await upload(transport, remoteJobDirectory, metadata);
         io.status(`Syncing selected source to ${machine.id}`);
