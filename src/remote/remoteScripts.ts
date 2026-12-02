@@ -18,7 +18,7 @@ const REMOTE_DIRECTORY = new URL('../../remote/', import.meta.url);
 function loadScript(name: 'supervisor.sh' | 'preflight.sh' | 'control.sh'): string {
   const library = readFileSync(fileURLToPath(new URL('lib.sh', REMOTE_DIRECTORY)), 'utf8');
   const script = readFileSync(fileURLToPath(new URL(name, REMOTE_DIRECTORY)), 'utf8');
-  return `FR_PROCESS_IDENTITY_CODE=${shellQuote(processIdentitySource())}\n${library}\n${script}`;
+  return `FR_PROCESS_IDENTITY_CODE=${shellQuote(processIdentitySource())}\nFR_JOB_TMP_CODE=${shellQuote(jobTmpSource())}\n${library}\n${script}`;
 }
 
 function guardedCommand(machine: Machine, mode: 'supervisor' | 'shared' | 'clear', script: string, name: string, args: string[]): string {
@@ -84,9 +84,14 @@ export function uploadCommand(jobDirectory: string): string {
   return ['python3', '-c', shellQuote(script), shellQuote(jobDirectory)].join(' ');
 }
 
-/** Compose the one process-identity original into disposable launchers. — GPT-6.1 Sol */
+/** Compose canonical process identity and finalizer temporary ownership. — GPT-6.1 Sol */
 export function trackedProcessPythonScript(name: 'upload.py' | 'finalize.py' | 'rsync_receive.py'): string {
-  return `${processIdentitySource()}\n${readFileSync(new URL(name, REMOTE_DIRECTORY), 'utf8')}`;
+  return `${processIdentitySource()}\n${name === 'finalize.py' ? jobTmpSource() + '\n' : ''}${readFileSync(new URL(name, REMOTE_DIRECTORY), 'utf8')}`;
+}
+
+/** Compose the same temporary ownership code into launch and recovery. — GPT-6.1 Sol */
+function jobTmpSource(): string {
+  return readFileSync(new URL('job_tmp.py', REMOTE_DIRECTORY), 'utf8');
 }
 
 /** Shell inspection and Python launchers must compare the same identity. — GPT-6.1 Sol */

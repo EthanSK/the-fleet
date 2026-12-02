@@ -88,6 +88,16 @@ original format; installing a new controller never rewrites an active job's
 ownership record. The identity helper has one source and is composed into
 the inline supervisor checks, upload receivers and finalizers.
 
+For profiles using `isolatedTmp`, Linux jobs use a short private directory
+under `/tmp/fleet-<uid>/` so Unix socket names fit even with long job paths.
+One ownership helper supplies the job, finalizer and guarded stale cleanup.
+It removes that directory only at the normal scratch-cleanup boundary; failed
+finalizers keep it for recovery. A sibling owner record survives interrupted
+deletion. Unmarked paths, symlinks and mismatched owners are refused, while
+older jobs and macOS keep their existing `job/tmp` behavior. Like other system
+temporary files, these Linux files may disappear on reboot or OS temp cleanup;
+durable reports still belong in declared artifacts.
+
 ```sh
 npm ci
 npm link

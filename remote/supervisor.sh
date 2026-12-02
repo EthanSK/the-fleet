@@ -420,8 +420,13 @@ if [ -f "$JOB_DIR/meta/cache" ]; then
   fi
 fi
 if [ -f "$JOB_DIR/meta/isolated-tmp" ]; then
-  mkdir -p "$JOB_DIR/tmp"
-  export TMPDIR="$JOB_DIR/tmp/"
+  if ! _job_tmp=$(python3 -B -c "$FR_JOB_TMP_CODE
+print(prepare_job_tmp(Path(sys.argv[1])))" "$JOB_DIR"); then
+    fr_proto 'ERROR isolated temporary directory could not be prepared'
+    REASON=upload-failed
+    fr_finish
+  fi
+  export TMPDIR="$_job_tmp"
 fi
 export FLEET_RUNNER=1
 export FLEET_RUNNER_JOB_ID="$JOB_ID"

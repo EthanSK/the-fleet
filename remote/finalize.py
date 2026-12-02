@@ -35,7 +35,7 @@ cache = job / 'meta/cache'
 if cache.is_file():
     env['FLEET_RUNNER_CACHE_DIR'] = str(job.parent.parent / 'cache' / cache.read_text().split()[0])
 if (job / 'meta/isolated-tmp').is_file():
-    env['TMPDIR'] = str(job / 'tmp') + '/'
+    env['TMPDIR'] = resolve_job_tmp(job)
 
 def alive(pgid):
     rows = subprocess.run(['ps', '-axo', 'pgid=,stat='], capture_output=True, text=True).stdout.splitlines()

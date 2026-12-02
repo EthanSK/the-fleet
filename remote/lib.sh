@@ -205,6 +205,10 @@ fr_clean_job_scratch() {
   if [ -f "$_clean_dir/meta/large-scratch-owner.json" ]; then
     python3 -B "$_clean_dir/meta/large_scratch.py" cleanup "$_clean_dir" || return 1
   fi
+  if [ -f "$_clean_dir/meta/isolated-tmp" ]; then
+    python3 -B -c "$FR_JOB_TMP_CODE
+clean_job_tmp(Path(sys.argv[1]))" "$_clean_dir" || return 1
+  fi
   for _scratch in "$_clean_dir"/* "$_clean_dir"/.[!.]* "$_clean_dir"/..?*; do
     case "${_scratch##*/}" in
       .fleet-job|meta|result|stdout.log|stderr.log|supervisor.log|control.in|cancel-requested|upload.guard|archive.guard|finalizer.guard|finalizer.owner|finalizer.done|finalizer.result|finalizer.log|artifact-capture.log|artifacts.pending) ;;

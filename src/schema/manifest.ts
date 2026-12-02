@@ -109,7 +109,7 @@ export interface Profile {
   readonly sourceTransfer?: 'tar' | 'rsync';
   /** Extra arguments after "--" on the command line are appended to argv. */
   readonly allowExtraArgs: boolean;
-  /** Point TMPDIR inside the job directory so temporary files are cleaned with it. */
+  /** Own TMPDIR with the job; Linux uses a short socket-safe path. — GPT-6.1 Sol */
   readonly isolatedTmp: boolean;
   /** When set, the profile is documented but cannot run; the text names the missing setup. */
   readonly blocked?: string;
