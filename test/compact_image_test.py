@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import os
+import plistlib
 import unittest
 from unittest.mock import patch
 
@@ -101,6 +102,7 @@ class CompactImageTests(unittest.TestCase):
                 module.idle_runtime(settings)
         self.assertEqual(run.call_count, 4)
         self.assertNotIn('stop', str(run.call_args_list))
+        self.assertIn('-aq', run.call_args_list[-1].args)
 
     def test_mismatched_docker_endpoint_prevents_runtime_stop(self):
         import json
@@ -112,6 +114,68 @@ class CompactImageTests(unittest.TestCase):
                 module.idle_runtime({**self.settings, 'dockerContext': 'colima-worker'})
         self.assertEqual(run.call_count, 3)
 
+    def test_apfs_packs_and_restores_capacity_before_remounting(self):
+        before = {**self.before, 'filesystem': 'apfs', 'container': 'disk43', 'capacityBytes': 128 * 1024**3}
+        identity = type('Identity', (), {'st_dev': 1, 'st_ino': 2})()
+        volumes = plistlib.dumps({'Containers': [{'Volumes': [{'APFSVolumeUUID': 'original'}]}]})
+        with patch.object(module, 'inspect', side_effect=[before, {**before, 'allocatedBytes': 300}]), patch.object(
+            module, 'run', return_value=volumes
+        ) as run, patch.object(module, 'volume'), patch.object(module.Path, 'lstat', return_value=identity), patch.object(
+            module.Path, 'read_bytes', return_value=plistlib.dumps({'size': before['capacityBytes']})
+        ):
+            result = module.compact(self.settings)
+        self.assertTrue(result['packed'])
+        commands = [c.args for c in run.call_args_list]
+        shrink = next(i for i,c in enumerate(commands) if '--size' in c and 'min' in c)
+        compact = next(i for i,c in enumerate(commands) if 'compact' in c)
+        grow = next(i for i,c in enumerate(commands) if str(before['capacityBytes']) in c)
+        attach = next(i for i,c in enumerate(commands) if 'attach' in c)
+        self.assertLess(shrink, compact)
+        self.assertLess(compact, grow)
+        self.assertLess(grow, attach)
+
+    def test_failed_apfs_pack_still_restores_original_capacity(self):
+        before = {**self.before, 'filesystem': 'apfs', 'container': 'disk43', 'capacityBytes': 128 * 1024**3}
+        identity = type('Identity', (), {'st_dev': 1, 'st_ino': 2})()
+        volumes = plistlib.dumps({'Containers': [{'Volumes': [{'APFSVolumeUUID': 'original'}]}]})
+        with patch.object(module, 'inspect', return_value=before), patch.object(
+            module, 'run', side_effect=[volumes, b'', b'', subprocess.CalledProcessError(1, 'shrink'), b'', b'']
+        ) as run, patch.object(module, 'volume'), patch.object(module.Path, 'lstat', return_value=identity), patch.object(
+            module.Path, 'read_bytes', return_value=plistlib.dumps({'size': before['capacityBytes']})
+        ):
+            result = module.compact(self.settings)
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn(str(before['capacityBytes']), run.call_args_list[-2].args)
+        self.assertIn('attach', run.call_args_list[-1].args)
+
+    def test_multiple_apfs_volumes_prevent_packing_and_detach(self):
+        before = {**self.before, 'filesystem': 'apfs', 'container': 'disk43', 'capacityBytes': 128 * 1024**3}
+        volumes = plistlib.dumps({'Containers': [{'Volumes': [{'APFSVolumeUUID': 'original'}, {'APFSVolumeUUID': 'other'}]}]})
+        with patch.object(module, 'inspect', return_value=before), patch.object(module, 'run', return_value=volumes) as run:
+            result = module.compact(self.settings)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(run.call_count, 1)
+
+    def test_failed_capacity_restoration_cannot_reattach_or_claim_release(self):
+        before = {**self.before, 'filesystem': 'apfs', 'container': 'disk43', 'capacityBytes': 128 * 1024**3}
+        identity = type('Identity', (), {'st_dev': 1, 'st_ino': 2})()
+        volumes = plistlib.dumps({'Containers': [{'Volumes': [{'APFSVolumeUUID': 'original'}]}]})
+        with patch.object(module, 'inspect', return_value=before), patch.object(
+            module, 'run', side_effect=[volumes, b'', b'', b'', b'', subprocess.CalledProcessError(1, 'grow')]
+        ) as run, patch.object(module, 'volume'), patch.object(module.Path, 'lstat', return_value=identity):
+            with self.assertRaises(subprocess.CalledProcessError):
+                module.compact(self.settings)
+        self.assertNotIn('attach', str(run.call_args_list))
+
+    def test_original_capacity_must_be_restored_before_safe_release(self):
+        before = {**self.before, 'capacityBytes': 128 * 1024**3}
+        identity = type('Identity', (), {'st_dev': 1, 'st_ino': 2})()
+        with patch.object(module, 'inspect', side_effect=[before, {**before, 'capacityBytes': 16 * 1024**3}]), patch.object(
+            module, 'run'
+        ), patch.object(module, 'volume'), patch.object(module.Path, 'lstat', return_value=identity):
+            with self.assertRaisesRegex(ValueError, 'capacity was not restored'):
+                module.compact(self.settings)
+
     def test_inspection_measures_bands_and_native_volume_without_legacy_keys(self):
         import plistlib
         with tempfile.TemporaryDirectory() as temp:
@@ -119,6 +183,7 @@ class CompactImageTests(unittest.TestCase):
             image = backing / 'fleet.sparsebundle'
             (image / 'bands').mkdir(parents=True)
             (image / 'bands/0').write_bytes(b'x' * 1024)
+            (image / 'Info.plist').write_bytes(plistlib.dumps({'size': 512 * 1024**2}))
             settings = {**self.settings, 'backingVolume': {'mountPoint': str(backing), 'volumeUuid': 'backing'}}
             native = {'DeviceIdentifier': 'disk42s1', 'GlobalPermissionsEnabled': True}
             image_list = plistlib.dumps({'images': [{'image-type': 'sparse bundle disk image',

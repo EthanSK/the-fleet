@@ -49,6 +49,15 @@ def inspect(settings: dict) -> dict:
     image_stat = image.lstat()
     if image.resolve() != image or not stat.S_ISDIR(image_stat.st_mode):
         raise ValueError('The image must be an ordinary directory on the configured backing volume.')
+    metadata = image / 'Info.plist'
+    metadata_stat = metadata.lstat()
+    if not stat.S_ISREG(metadata_stat.st_mode) or metadata_stat.st_size > 1024 * 1024:
+        raise ValueError('The original image capacity cannot be safely read.')
+    capacity = plistlib.loads(metadata.read_bytes()).get('size')
+    if type(capacity) is not int or capacity <= 0:
+        raise ValueError('The original image capacity is invalid.')
+    if [entry['mount-point'] for entry in matches[0]['system-entities'] if 'mount-point' in entry] != [mount]:
+        raise ValueError('The image also contains another mounted filesystem.')
     device = matches[0]['system-entities'][0]['dev-entry']
     if not re.fullmatch(r'/dev/disk[0-9]+', device):
         raise ValueError('The attached image device is not identifiable.')
@@ -64,6 +73,8 @@ def inspect(settings: dict) -> dict:
     space = os.statvfs(mount)
     return {'image': str(image), 'device': device, 'allocatedBytes': allocated,
             'imageIdentity': [image_stat.st_dev, image_stat.st_ino],
+            'capacityBytes': capacity, 'filesystem': mounted.get('FilesystemType'),
+            'container': mounted.get('APFSContainerReference'),
             'ownersEnabled': mounted['GlobalPermissionsEnabled'],
             'volumeUsedBytes': (space.f_blocks - space.f_bfree) * space.f_frsize,
             'mountPoint': mount}
@@ -96,18 +107,29 @@ def idle_runtime(settings: dict) -> tuple[str, str, str] | None:
     endpoint = run(docker, 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}', context).decode().strip()
     if status.get('runtime') != 'docker' or status.get('kubernetes') or endpoint != status.get('docker_socket'):
         raise ValueError('The configured runtime is not an isolated Docker profile.')
-    if run(docker, '--context', context, 'ps', '-q').strip():
-        raise ValueError('The configured runtime has active containers; defer maintenance.')
+    if run(docker, '--context', context, 'ps', '-aq').strip():
+        raise ValueError('The configured runtime has retained or active containers; defer maintenance.')
     return colima, docker, profile
 
 
 def compact(settings: dict) -> dict:
     before = inspect(settings)
     detached = False
+    restore_capacity = False
     resume_runtime = False
     runtime = None
     failure = None
     try:
+        if before.get('filesystem') == 'apfs':
+            container = before['container']
+            if not isinstance(container, str) or not re.fullmatch(r'disk[0-9]+', container):
+                raise ValueError('The work image APFS container cannot be verified.')
+            containers = plistlib.loads(run('/usr/sbin/diskutil', 'apfs', 'list', '-plist', container)).get('Containers', [])
+            volumes = containers[0].get('Volumes', []) if len(containers) == 1 else []
+            if len(volumes) != 1 or volumes[0].get('APFSVolumeUUID') != settings['volumeUuid']:
+                raise ValueError('Packing requires a dedicated single-volume work image.')
+            # Check platform support before pausing anything or detaching.
+            run('/usr/sbin/diskutil', 'image', 'resize')
         runtime = idle_runtime(settings)
         if runtime:
             resume_runtime = True
@@ -119,6 +141,12 @@ def compact(settings: dict) -> dict:
         current = Path(before['image']).lstat()
         if [current.st_dev, current.st_ino] != before['imageIdentity']:
             raise ValueError('The backing image changed identity.')
+        if before.get('filesystem') == 'apfs':
+            # Compact alone cannot remove partially used bands. Native APFS
+            # resize packs live blocks into the minimum supported space. The
+            # original logical capacity is restored before any client returns.
+            restore_capacity = True
+            run('/usr/sbin/diskutil', 'image', 'resize', '--size', 'min', before['image'], timeout=3600)
         run('/usr/bin/hdiutil', 'compact', before['image'], timeout=900)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         detail = getattr(error, 'stderr', b'') or b''
@@ -133,6 +161,11 @@ def compact(settings: dict) -> dict:
             original = Path(before['image']).lstat()
             if [original.st_dev, original.st_ino] != before['imageIdentity']:
                 raise ValueError('The original image cannot be safely reattached.')
+            if restore_capacity:
+                run('/usr/sbin/diskutil', 'image', 'resize', '--size',
+                    str(before['capacityBytes']), before['image'], timeout=3600)
+                if plistlib.loads((Path(before['image']) / 'Info.plist').read_bytes()).get('size') != before['capacityBytes']:
+                    raise ValueError('The original image capacity cannot be verified before remounting.')
             run('/usr/bin/hdiutil', 'attach', '-nobrowse', '-mountpoint',
                 settings['mountPoint'], '-owners', 'on' if before['ownersEnabled'] else 'off',
                 before['image'], timeout=120)
@@ -144,8 +177,10 @@ def compact(settings: dict) -> dict:
         raise ValueError('The reattached image changed identity.')
     if after['ownersEnabled'] != before['ownersEnabled']:
         raise ValueError('The reattached volume ownership setting changed.')
+    if after.get('capacityBytes') != before.get('capacityBytes'):
+        raise ValueError('The original work image capacity was not restored.')
     return {'status': 'failed' if failure else 'compacted', 'error': failure,
-            'mounted': True, 'before': before, 'after': after,
+            'mounted': True, 'packed': restore_capacity, 'before': before, 'after': after,
             'reclaimedBytes': max(0, before['allocatedBytes'] - after['allocatedBytes'])}
 
 

@@ -331,10 +331,13 @@ image. The image can keep unused bands allocated on its backing drive.
 `node bin/compact-worker-image.ts <machine>` reads both measurements.
 With `--apply`, it uses the existing coordinator drain and activates only after
 the worker is idle. A configured Colima Docker profile is paused and resumed
-only if its endpoint matches and no containers or Kubernetes are running;
-its file share otherwise pins the image. It then detaches normally, runs native `hdiutil compact`,
-restores the same volume UUID and releases the reservation. Busy workers are
-deferred. A failed restoration retains the reservation and its private recovery
+only if its endpoint matches and no running or stopped containers or Kubernetes
+are present;
+its file share otherwise pins the image. It detaches normally and, for a
+dedicated single-volume APFS image, uses native filesystem resize to pack live
+blocks before `hdiutil compact`. It restores the original logical capacity,
+volume UUID and ownership setting before releasing the reservation. Busy workers
+are deferred. A failed restoration retains the reservation and its private recovery
 receipt in the Fleet state home. Run this foreground command during an
 authorized maintenance review when unused image allocation has grown materially.
 Use immutable/versioned executable paths or setup-only locks when two versions
