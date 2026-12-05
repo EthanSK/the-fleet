@@ -16,6 +16,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 
 
 def run(*arguments: str, timeout: int = 30) -> bytes:
@@ -119,6 +120,8 @@ def compact(settings: dict) -> dict:
     resume_runtime = False
     runtime = None
     failure = None
+    release_checks: list[dict] = []
+    detach_attempts: list[dict] = []
     try:
         if before.get('filesystem') == 'apfs':
             container = before['container']
@@ -134,8 +137,26 @@ def compact(settings: dict) -> dict:
         if runtime:
             resume_runtime = True
             run(runtime[0], 'stop', '--profile', runtime[2], timeout=120)
-        # Normal detach refuses active readers. Never force a worker off its disk.
-        run('/usr/bin/hdiutil', 'detach', before['device'], timeout=60)
+        # Status probes also pin this volume. A stopped VM alone does not prove
+        # release; wait for actual readers, without forcing any of them closed.
+        # Found by GPT-6.1 Sol and Claude Opus 5.5. Fixed by GPT-6.1 Sol.
+        for attempt in range(3):
+            wait_for_volume_release(settings['mountPoint'], release_checks)
+            try:
+                run('/usr/bin/hdiutil', 'detach', before['device'], timeout=60)
+                detach_attempts.append({'attempt': attempt + 1, 'status': 'detached'})
+                break
+            except subprocess.CalledProcessError as error:
+                detail = (error.stderr or b'').decode(errors='replace')[-2000:]
+                refused = {'attempt': attempt + 1, 'status': 'failed',
+                           'exitCode': error.returncode, 'detail': detail}
+                detach_attempts.append(refused)
+                refused['holders'] = volume_holders(settings['mountPoint'])
+                # A normal busy refusal is safe to retry. Keep its evidence in
+                # JSON before finally restarts the VM and changes the holders.
+                # Found by Claude Opus 5.5. Fixed by GPT-6.1 Sol.
+                if attempt == 2 or (error.returncode != 16 and 'Resource busy' not in detail):
+                    raise
         detached = True
         volume(settings['backingVolume']['mountPoint'], settings['backingVolume']['volumeUuid'])
         current = Path(before['image']).lstat()
@@ -181,7 +202,42 @@ def compact(settings: dict) -> dict:
         raise ValueError('The original work image capacity was not restored.')
     return {'status': 'failed' if failure else 'compacted', 'error': failure,
             'mounted': True, 'packed': restore_capacity, 'before': before, 'after': after,
+            'releaseChecks': release_checks, 'detachAttempts': detach_attempts,
             'reclaimedBytes': max(0, before['allocatedBytes'] - after['allocatedBytes'])}
+
+
+def wait_for_volume_release(mount: str, checks: list[dict], timeout: float = 60) -> None:
+    """Wait only while native lsof observes real volume users. — GPT-6.1 Sol"""
+    started = time.monotonic()
+    deadline = started + timeout
+    while True:
+        holders = volume_holders(mount)
+        observation = {'elapsedSeconds': round(time.monotonic() - started, 3), 'holders': holders}
+        if not checks or checks[-1]['holders'] != holders:
+            checks.append(observation)
+        if not holders:
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ValueError('The work volume still has active readers; see releaseChecks.')
+        time.sleep(min(1, remaining))
+
+
+def volume_holders(mount: str) -> list[dict]:
+    """Record PIDs and command names, never arguments or file contents. — GPT-6.1 Sol"""
+    result = subprocess.run(['/usr/sbin/lsof', '-nP', '+c', '0', '-Fpc', '+f', '--', mount],
+                            capture_output=True, timeout=15)
+    if result.returncode not in (0, 1) or result.stderr.strip():
+        raise ValueError('The work volume readers could not be verified.')
+    holders: list[dict] = []
+    for line in result.stdout.decode(errors='replace').splitlines():
+        if line.startswith('p') and line[1:].isdigit():
+            holders.append({'pid': int(line[1:])})
+        elif line.startswith('c') and holders:
+            holders[-1]['command'] = line[1:]
+    if result.returncode == 0 and not holders:
+        raise ValueError('The work volume reader list is invalid.')
+    return holders
 
 
 def main() -> None:

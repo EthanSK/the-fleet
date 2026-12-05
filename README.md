@@ -333,8 +333,12 @@ With `--apply`, it uses the existing coordinator drain and activates only after
 the worker is idle. A configured Colima Docker profile is paused and resumed
 only if its endpoint matches and no running or stopped containers or Kubernetes
 are present;
-its file share otherwise pins the image. It detaches normally and, for a
-dedicated single-volume APFS image, uses native filesystem resize to pack live
+its file share otherwise pins the image. Other readers, including Fleet status
+probes, can also keep it busy. The helper waits only while native `lsof` observes
+readers, then attempts normal detach. Up to three normal busy refusals are
+recorded with process IDs and command names before restoring the runtime;
+unverified or persistent readers leave the image mounted. It never forces detach.
+For a dedicated single-volume APFS image, it uses native filesystem resize to pack live
 blocks before `hdiutil compact`. It restores the original logical capacity,
 volume UUID and ownership setting before releasing the reservation. Busy workers
 are deferred. A failed restoration retains the reservation and its private recovery

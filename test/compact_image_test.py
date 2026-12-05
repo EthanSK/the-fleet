@@ -20,6 +20,12 @@ class CompactImageTests(unittest.TestCase):
               'allocatedBytes': 900, 'imageIdentity': [1, 2], 'ownersEnabled': True}
     after = {**before, 'allocatedBytes': 300}
 
+    def setUp(self):
+        self.native_volume_holders = module.volume_holders
+        holders = patch.object(module, 'volume_holders', return_value=[])
+        self.holders = holders.start()
+        self.addCleanup(holders.stop)
+
     def test_success_remounts_and_measures_actual_reclamation(self):
         identity = type('Identity', (), {'st_dev': 1, 'st_ino': 2})()
         with patch.object(module, 'inspect', side_effect=[self.before, self.after]), patch.object(module, 'run') as run, patch.object(
@@ -66,12 +72,83 @@ class CompactImageTests(unittest.TestCase):
 
     def test_idle_runtime_is_resumed_even_when_detach_refuses(self):
         settings = {**self.settings, 'dockerContext': 'colima-worker'}
+        def execute(*args, **kwargs):
+            if args[1] == 'detach':
+                raise subprocess.CalledProcessError(16, args, stderr=b'Resource busy')
+            return b''
         with patch.object(module, 'inspect', side_effect=[self.before, self.before]), patch.object(
             module, 'idle_runtime', return_value=('colima', 'docker', 'worker')
-        ), patch.object(module, 'run', side_effect=[b'', subprocess.CalledProcessError(16, 'detach'), b'', b'27']) as run:
+        ), patch.object(module, 'run', side_effect=execute) as run:
             result = module.compact(settings)
         self.assertEqual(result['status'], 'failed')
-        self.assertEqual([c.args[1] for c in run.call_args_list], ['stop', 'detach', 'start', '--context'])
+        self.assertEqual([c.args[1] for c in run.call_args_list], ['stop', 'detach', 'detach', 'detach', 'start', '--context'])
+        self.assertEqual(len(result['detachAttempts']), 3)
+
+    def test_existing_reader_must_release_before_detach(self):
+        self.holders.side_effect = [[{'pid': 123, 'command': 'du'}], []]
+        identity = type('Identity', (), {'st_dev': 1, 'st_ino': 2})()
+        with patch.object(module, 'inspect', side_effect=[self.before, self.after]), patch.object(module, 'run') as run, patch.object(
+            module, 'volume'
+        ), patch.object(module.Path, 'lstat', return_value=identity), patch.object(module.time, 'sleep') as wait:
+            result = module.compact(self.settings)
+        self.assertEqual(result['status'], 'compacted')
+        self.assertEqual([c['holders'] for c in result['releaseChecks']], [[{'pid': 123, 'command': 'du'}], []])
+        self.assertEqual(wait.call_count, 1)
+        self.assertEqual(run.call_args_list[0].args[1], 'detach')
+
+    def test_retained_reader_prevents_detach_and_runtime_is_restored(self):
+        self.holders.return_value = [{'pid': 123, 'command': 'python3'}]
+        with patch.object(module, 'inspect', return_value=self.before), patch.object(
+            module, 'idle_runtime', return_value=('colima', 'docker', 'worker')
+        ), patch.object(module, 'run') as run, patch.object(module.time, 'monotonic', side_effect=[0, 60, 60]):
+            result = module.compact({**self.settings, 'dockerContext': 'colima-worker'})
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual([c.args[1] for c in run.call_args_list], ['stop', 'start', '--context'])
+        self.assertEqual(result['releaseChecks'][0]['holders'][0]['pid'], 123)
+
+    def test_busy_detach_is_retried_and_holders_are_saved_before_restart(self):
+        identity = type('Identity', (), {'st_dev': 1, 'st_ino': 2})()
+        events = []
+        def execute(*args, **kwargs):
+            events.append(args[1])
+            if args[1] == 'detach' and events.count('detach') < 3:
+                raise subprocess.CalledProcessError(16, args, stderr=b'Resource busy')
+            return b''
+        def holders(mount):
+            events.append('holders')
+            return []
+        self.holders.side_effect = holders
+        with patch.object(module, 'inspect', side_effect=[self.before, self.after]), patch.object(
+            module, 'idle_runtime', return_value=('colima', 'docker', 'worker')
+        ), patch.object(module, 'run', side_effect=execute), patch.object(module, 'volume'), patch.object(
+            module.Path, 'lstat', return_value=identity
+        ):
+            result = module.compact({**self.settings, 'dockerContext': 'colima-worker'})
+        self.assertEqual(result['status'], 'compacted')
+        self.assertEqual([a['status'] for a in result['detachAttempts']], ['failed', 'failed', 'detached'])
+        self.assertEqual(events[events.index('detach') + 1], 'holders')
+        self.assertEqual(events.count('detach'), 3)
+        self.assertNotIn('-force', str(events))
+
+    def test_holder_inventory_failure_does_not_mutate_disk(self):
+        self.holders.side_effect = ValueError('Cannot verify readers')
+        with patch.object(module, 'inspect', return_value=self.before), patch.object(module, 'run') as run:
+            result = module.compact(self.settings)
+        self.assertEqual(result['status'], 'failed')
+        run.assert_not_called()
+
+    def test_native_holder_fields_preserve_process_identity_without_arguments(self):
+        result = subprocess.CompletedProcess([], 0, b'p123\nccom.apple.Virtualization.VirtualMachine\np456\ncdu\n', b'')
+        with patch.object(module.subprocess, 'run', return_value=result):
+            holders = self.native_volume_holders(self.settings['mountPoint'])
+        self.assertEqual(holders, [{'pid': 123, 'command': 'com.apple.Virtualization.VirtualMachine'}, {'pid': 456, 'command': 'du'}])
+
+    def test_native_no_match_means_released_but_warnings_are_unverified(self):
+        with patch.object(module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, b'', b'')):
+            self.assertEqual(self.native_volume_holders(self.settings['mountPoint']), [])
+        with patch.object(module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, b'', b'Cannot stat target')):
+            with self.assertRaisesRegex(ValueError, 'could not be verified'):
+                self.native_volume_holders(self.settings['mountPoint'])
 
     def test_failed_runtime_restart_cannot_claim_safe_release(self):
         identity = type('Identity', (), {'st_dev': 1, 'st_ino': 2})()
