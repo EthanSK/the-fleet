@@ -559,6 +559,24 @@ recovery instead of deleting the only report copy. The original command is
 not replayed, and its result remains recorded. Other jobs sharing that resource
 may wait until the retained output and ownership are resolved.
 
+After inspecting a finished job's complete output, an operator can explicitly
+allow a larger return for that job alone:
+
+```sh
+the-fleet lock clear --machine worker --job JOB_ID --max-artifact-mib 576
+the-fleet recover JOB_ID --machine worker
+```
+
+The optional allowance is a whole number from 1–8192 MiB and requires an exact
+job ID. It never reduces the current bound or changes a profile or ship setting.
+The same kernel admission and stale-owner checks apply, so a busy neighbour
+refuses the change. Fleet saves the original budget and an audit of each explicit
+increase before applying it. An already captured archive keeps its existing
+bound. Capture still verifies and retains every declared output; normal recovery
+checks hashes and records both original and recovery bounds before ACK. Failed
+capture retains source and ownership. The original command, result and receipt
+are never replayed or rewritten. Omit the option for the unchanged ordinary cap.
+
 ## Large temporary output archives
 
 ### External working volumes

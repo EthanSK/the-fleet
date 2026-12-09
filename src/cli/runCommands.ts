@@ -141,13 +141,18 @@ export async function cancelCommand(context: CliContext, argv: readonly string[]
 }
 
 export async function lockCommand(context: CliContext, argv: readonly string[]): Promise<number> {
-  const args = parseArgs(argv, { values: ['machine', 'job'] });
-  const [action = ''] = expectPositionals(args, ['action'], 'fleet-runner lock clear [--machine <name>] [--job <job-id>]');
-  if (action !== 'clear') throw usageError('Usage: fleet-runner lock clear [--machine <name>] [--job <job-id>]');
-  const machine = selectMachine(loadMachines(context.paths), single(args, 'machine'), undefined);
+  const usage = 'fleet-runner lock clear [--machine <name>] [--job <job-id>] [--max-artifact-mib <1..8192>]';
+  const args = parseArgs(argv, { values: ['machine', 'job', 'max-artifact-mib'] });
+  const [action = ''] = expectPositionals(args, ['action'], usage);
+  if (action !== 'clear') throw usageError(`Usage: ${usage}`);
   const jobId = single(args, 'job');
+  const allowanceText = single(args, 'max-artifact-mib');
+  const maxArtifactMiB = allowanceText === undefined ? undefined : Number(allowanceText);
+  if (allowanceText !== undefined && (!jobId || !/^[a-z0-9][a-z0-9-]*$/.test(jobId) || !/^[1-9][0-9]*$/.test(allowanceText)
+    || maxArtifactMiB === undefined || !Number.isSafeInteger(maxArtifactMiB) || maxArtifactMiB > 8192)) throw usageError(`Usage: ${usage}`);
+  const machine = selectMachine(loadMachines(context.paths), single(args, 'machine'), undefined);
   const target = jobId ? ` --job ${jobId}` : '';
-  const { result, detail, diskSpaceProblem } = await runControl(context.transportFor(machine), machine, 'clear-stale', jobId);
+  const { result, detail, diskSpaceProblem } = await runControl(context.transportFor(machine), machine, 'clear-stale', jobId, maxArtifactMiB);
   if (diskSpaceProblem) reportDiskSpaceProblem(context.onDiskSpaceProblem, diskSpaceProblem);
   switch (result) {
     case 'free':

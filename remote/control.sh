@@ -18,6 +18,12 @@ FR_ROOT=$1
 ACTION=$2
 GRACE_S=${3:-20}
 EXPECTED_JOB=${4:-}
+MAX_ARTIFACT_MIB=${5:-}
+if [ -n "$MAX_ARTIFACT_MIB" ]; then
+  [ "$ACTION" = clear-stale ] && [ -n "$EXPECTED_JOB" ] &&
+    fr_is_uint "$MAX_ARTIFACT_MIB" && [ "${#MAX_ARTIFACT_MIB}" -le 4 ] &&
+    [ "$MAX_ARTIFACT_MIB" -ge 1 ] && [ "$MAX_ARTIFACT_MIB" -le 8192 ] || exit 64
+fi
 fr_check_root "$FR_ROOT"
 fr_is_uint "$GRACE_S" || GRACE_S=20
 if [ -n "$EXPECTED_JOB" ]; then
@@ -176,7 +182,7 @@ FLEET_STATUS_DISK_PY
         # Foreground automatic maintenance is narrower than explicit recovery.
         # Recheck the exact observed job under the persistent kernel guard;
         # an unknown owner, changed lock or symlink is never reclaimed.
-        if [ "$ACTION" = reap-stale ]; then
+        if [ "$ACTION" = reap-stale ] || [ -n "$MAX_ARTIFACT_MIB" ]; then
           if ! fr_is_job_id "$EXPECTED_JOB" || [ "$_job" != "$EXPECTED_JOB" ] ||
              [ "$_job_dir" != "$FR_ROOT/jobs/$_job" ] || [ ! -f "$_job_dir/.fleet-job" ] ||
              [ -L "$FR_ROOT" ] || [ -L "$FR_ROOT/jobs" ] || [ -L "$LOCK" ] ||
@@ -191,6 +197,16 @@ FLEET_STATUS_DISK_PY
           if ! fr_run_finalizer "$_job_dir"; then
             printf 'result=finalizer-failed %s\n' "$_job"
             exit 0
+          fi
+          # Explicit recovery changes only this finished job, after the same
+          # ownership checks. The helper saves its original bound and audit.
+          # Found and fixed by GPT-6.1 Sol.
+          if [ -n "$MAX_ARTIFACT_MIB" ]; then
+            if [ -z "${FR_ARTIFACT_ALLOWANCE_CODE:-}" ] ||
+               ! python3 -B -c "$FR_ARTIFACT_ALLOWANCE_CODE" "$_job_dir" "$MAX_ARTIFACT_MIB" 2>> "$_job_dir/artifact-capture.log"; then
+              printf 'result=artifact-capture-failed %s\n' "$_job"
+              exit 0
+            fi
           fi
           # A successful finalizer retry may have just prepared the reports.
           # Save a bounded pending archive before the only source copy is removed.

@@ -8,6 +8,7 @@ import re
 import runpy
 import select
 import signal
+import stat
 import sys
 
 root, job_id = sys.argv[1:]
@@ -43,7 +44,20 @@ else:
 size = os.fstat(source.fileno()).st_size
 if not 1 <= limit <= 8192 * 1024 * 1024 or size > limit + 1048576:
     sys.exit(1)
-print('@@FR RECOVERY ' + json.dumps({'roots': roots, 'maxBytes': limit}), flush=True)
+metadata = {'roots': roots, 'maxBytes': limit}
+original = job / 'meta/max-artifact-kb.original'
+if os.path.lexists(original):
+    descriptor = os.open(original, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        value = stream.read(65)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 64 or not re.fullmatch(rb'[1-9][0-9]*\n?', value):
+            sys.exit(1)
+        original_limit = int(value) * 1024
+        if not 1 <= original_limit <= limit:
+            sys.exit(1)
+        metadata['originalMaxBytes'] = original_limit
+print('@@FR RECOVERY ' + json.dumps(metadata), flush=True)
 for line in (job / 'meta/artifact-hashes').read_text().splitlines():
     if line.startswith('\\') or '  ' not in line:
         continue

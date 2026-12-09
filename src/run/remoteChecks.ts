@@ -85,9 +85,9 @@ export interface ControlResult {
   readonly diskSpaceProblem?: DiskSpaceProblem;
 }
 
-export async function runControl(transport: Transport, machine: Machine, action: Exclude<ControlAction, 'status'>, expectedJobId?: string): Promise<ControlResult> {
+export async function runControl(transport: Transport, machine: Machine, action: Exclude<ControlAction, 'status'>, expectedJobId?: string, maxArtifactMiB?: number): Promise<ControlResult> {
   // Explicit and automatic stale cleanup both run the same finalizer (up to five minutes).
-  const result = await runCaptured(transport, controlCommand(machine, action, expectedJobId), { timeoutMs: action === 'cancel' ? 120_000 : 360_000 });
+  const result = await runCaptured(transport, controlCommand(machine, action, expectedJobId, maxArtifactMiB), { timeoutMs: action === 'cancel' ? 120_000 : 360_000 });
   const line = result.stdout.split('\n').find((candidate) => candidate.startsWith('result='));
   if (result.exit.code !== 0 || line === undefined) throw new FleetError('transport', `Control call on ${machine.id} failed.`, firstLines(result.stderr, 3));
   const value = line.slice('result='.length);

@@ -41,9 +41,11 @@ export async function recoverArtifacts(paths: StatePaths, transport: Transport, 
     }
     const value: unknown = JSON.parse(metadata.rest);
     if (typeof value !== 'object' || value === null) throw new Error('Invalid recovery metadata.');
-    const { roots, maxBytes } = value as Record<string, unknown>;
+    const { roots, maxBytes, originalMaxBytes } = value as Record<string, unknown>;
     if (!Array.isArray(roots) || roots.length === 0 || roots.some(root => typeof root !== 'string' || !checkRelativePath(root).ok)
         || typeof maxBytes !== 'number' || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 8192 * 1024 * 1024) throw new Error('Invalid recovery bounds.');
+    if (originalMaxBytes !== undefined && (typeof originalMaxBytes !== 'number' || !Number.isSafeInteger(originalMaxBytes)
+      || originalMaxBytes < 1 || originalMaxBytes > maxBytes)) throw new Error('Invalid recovery bounds.');
     await session.waitFor(['ARTIFACTS'], 45000);
     status?.(`Receiving output from ${machine.id}.`);
     await session.artifactsWritten();
@@ -54,7 +56,8 @@ export async function recoverArtifacts(paths: StatePaths, transport: Transport, 
     const result = await extractTarSafely(archive, join(directory, 'artifacts'), { allowedRoots: roots as string[], maxBytes, expectedHashes });
     if ((roots as string[]).some(root => !result.files.some(file => file.path === root || file.path.startsWith(`${root}/`)))) throw new Error('Declared output has no verified returned content.');
     // Save the recovery evidence before allowing deletion of the remote copy.
-    writeFileSync(join(directory, 'recovery.json'), JSON.stringify({ jobId, machine: machine.id, recoveredAt: new Date().toISOString(), artifacts: result.files }, null, 2));
+    writeFileSync(join(directory, 'recovery.json'), JSON.stringify({ jobId, machine: machine.id, recoveredAt: new Date().toISOString(), artifacts: result.files,
+      ...(originalMaxBytes === undefined ? {} : { artifactAllowance: { originalMaxBytes, maxBytes } }) }, null, 2));
     verified = true;
     session.send('ACK');
     status?.(`Output verified. Waiting for cleanup on ${machine.id}.`);

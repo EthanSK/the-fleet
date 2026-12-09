@@ -55,7 +55,7 @@ Machines
   the-fleet doctor [--machine <name>] [--project <project>]
   the-fleet status [--machine <name>]
   the-fleet cancel [--machine <name>] [--job <job-id>]
-  the-fleet lock clear [--machine <name>] [--job <job-id>]
+  the-fleet lock clear [--machine <name>] [--job <job-id>] [--max-artifact-mib <1..8192>]
 
 plan, run --dry-run, doctor and status never start a build or test.
 --source runs another worktree of a registered project; edits are sent as they are on disk.

@@ -15,6 +15,7 @@ import { recoverArtifacts } from '../src/run/recoverArtifacts.ts';
 import { RunNotStartedError } from '../src/errors.ts';
 import { execFileSync } from 'node:child_process';
 import { shellQuote } from '../src/transport/shellQuote.ts';
+import { main } from '../src/cli/main.ts';
 import type { RemoteProcess } from '../src/transport/transport.ts';
 import { testEnvironment, testMachine, writeFiles, waitUntil } from './helpers/fixtures.ts';
 
@@ -290,21 +291,42 @@ test('oversized sparse artifacts retain their only source copy and ownership bef
   } finally { env.cleanup(); }
 });
 
-test('oversized ordinary reports recover after an inspected budget increase without replaying the command', { timeout: 30000 }, async () => {
-  const { env, request } = setup("python3 -c \"open('report.txt','wb').write(b'x'*(2*1024*1024))\"; echo tests 1; exit 7", { artifacts: ['report.txt'], maxArtifactMiB: 1 });
+test('oversized ordinary reports recover through the audited CLI allowance without replaying the command', { timeout: 30000 }, async () => {
+  const { env, request } = setup("python3 -c \"open('report.txt','wb').write(b'x'*(3*1024*1024))\"; echo tests 1; exit 7", { artifacts: ['report.txt'], maxArtifactMiB: 1 });
   try {
     const run = await runProfile(request);
     const directory = join(env.remoteRoot, 'jobs', run.receipt.jobId);
     const originalResult = readFileSync(join(directory, 'result'), 'utf8');
+    const originalReceipt = readFileSync(run.receiptPath, 'utf8');
+    const originalBudget = readFileSync(join(directory, 'meta/max-artifact-kb'), 'utf8');
     assert.equal(run.receipt.outcome, 'error');
     assert.equal(run.receipt.remote.exitCode, 7);
-    assert.equal(readFileSync(join(directory, 'src/report.txt')).length, 2 * 1024 * 1024);
-    writeFileSync(join(directory, 'meta/max-artifact-kb'), '4096\n');
-    assert.equal((await runControl(env.transport, testMachine(), 'clear-stale')).result, 'cleared');
+    assert.equal(readFileSync(join(directory, 'src/report.txt')).length, 3 * 1024 * 1024);
+    writeFileSync(env.paths.machinesFile, JSON.stringify({ schemaVersion: 1, defaultMachine: 'mini', machines: [request.machine] }));
+    const ownerPath = join(directory, '../../locks/heavy/owner');
+    const owner = readFileSync(ownerPath, 'utf8');
+    writeFileSync(ownerPath, owner.replace(`job_id=${run.receipt.jobId}`, 'job_id=another-job'));
+    assert.equal((await runControl(env.transport, request.machine, 'clear-stale', run.receipt.jobId, 4)).result, 'unverified');
+    assert.equal(readFileSync(join(directory, 'meta/max-artifact-kb'), 'utf8'), originalBudget);
+    assert.equal(existsSync(join(directory, 'meta/artifact-allowances.jsonl')), false);
+    writeFileSync(ownerPath, owner);
+    assert.equal(await main(['lock', 'clear', '--machine', 'mini', '--job', run.receipt.jobId, '--max-artifact-mib', '2'], env.context), 5);
+    assert.equal(existsSync(join(directory, 'artifacts.pending')), false);
+    assert.equal(readFileSync(join(directory, 'src/report.txt')).length, 3 * 1024 * 1024);
+    assert.equal(await main(['lock', 'clear', '--machine', 'mini', '--job', run.receipt.jobId, '--max-artifact-mib', '4'], env.context), 0, env.stderr.text);
+    assert.equal(readFileSync(join(directory, 'meta/max-artifact-kb.original'), 'utf8'), originalBudget);
+    const audit = readFileSync(join(directory, 'meta/artifact-allowances.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(audit.every(row => row.jobId === run.receipt.jobId && row.originalMaxArtifactKiB === 1024), true);
+    assert.deepEqual(audit.map(row => row.requestedMaxArtifactKiB), [2048, 4096]);
     const recovered = await recoverArtifacts(env.paths, env.transport, testMachine(), run.receipt.jobId);
-    assert.equal(readFileSync(join(recovered, 'report.txt')).equals(Buffer.alloc(2 * 1024 * 1024, 'x')), true);
+    assert.equal(readFileSync(join(recovered, 'report.txt')).equals(Buffer.alloc(3 * 1024 * 1024, 'x')), true);
     assert.equal(readFileSync(join(directory, 'result'), 'utf8'), originalResult);
-    assert.equal(JSON.parse(readFileSync(run.receiptPath, 'utf8')).outcome, 'error');
+    assert.equal(readFileSync(run.receiptPath, 'utf8'), originalReceipt);
+    assert.deepEqual(JSON.parse(readFileSync(join(recovered, '../recovery.json'), 'utf8')).artifactAllowance,
+      { originalMaxBytes: 1024 * 1024, maxBytes: 4 * 1024 * 1024 });
+    assert.equal(existsSync(join(directory, 'src')), false);
+    assert.equal(existsSync(join(directory, 'artifacts.pending')), false);
+    assert.equal(existsSync(join(directory, 'artifacts.tar')), false);
   } finally { env.cleanup(); }
 });
 

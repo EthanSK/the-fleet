@@ -62,15 +62,19 @@ export function preflightCommand(machine: Machine, extraPathPrepend: readonly st
 
 export type ControlAction = 'status' | 'cancel' | 'clear-stale' | 'reap-stale';
 
-export function controlCommand(machine: Machine, action: ControlAction, expectedJobId?: string): string {
+export function controlCommand(machine: Machine, action: ControlAction, expectedJobId?: string, maxArtifactMiB?: number): string {
+  if (maxArtifactMiB !== undefined && (action !== 'clear-stale' || !expectedJobId
+    || !Number.isInteger(maxArtifactMiB) || maxArtifactMiB < 1 || maxArtifactMiB > 8192)) throw new Error('Invalid artifact recovery allowance.');
   const args = [
     remotePathWord(machine.remoteRoot),
     shellQuote(action),
     shellQuote(String(machine.limits.terminateGraceSeconds)),
     shellQuote(expectedJobId ?? ''),
+    ...(maxArtifactMiB === undefined ? [] : [shellQuote(String(maxArtifactMiB))]),
   ];
+  const allowance = maxArtifactMiB === undefined ? '' : `FR_ARTIFACT_ALLOWANCE_CODE=${shellQuote(readFileSync(new URL('artifact_allowance.py', REMOTE_DIRECTORY), 'utf8'))}\n`;
   return action === 'clear-stale' || action === 'reap-stale'
-    ? guardedCommand(machine, 'clear', loadScript('control.sh'), 'fleet-runner-control', args)
+    ? guardedCommand(machine, 'clear', allowance + loadScript('control.sh'), 'fleet-runner-control', args)
     : onRootVolume(machine, inlineBashCommand(loadScript('control.sh'), 'fleet-runner-control', args), action === 'status' ? 'observe' : 'access');
 }
 
