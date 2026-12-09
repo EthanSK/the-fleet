@@ -22,7 +22,7 @@ for (const end of ['completed', 'cancelled', 'timeout', 'disconnected', 'finaliz
     const f = testEnvironment();
     const machine = testMachine();
     const source = join(f.root, 'source');
-    writeFiles(source, { 'run.sh': `set -e\nprintf '%s' "$TMPDIR" > tmp.txt\necho "TMP=$TMPDIR"\necho sentinel > "$TMPDIR/sentinel"\necho started > "$FLEET_RUNNER_JOB_DIR/started"\necho tests 1\n${end === 'completed' || end === 'finalizer-failed' ? '' : 'while :; do sleep 0.1; done'}\n` });
+    writeFiles(source, { 'run.sh': `set -e\nprintf '%s' "$TMPDIR" > tmp.txt\necho "TMP=$TMPDIR"\necho sentinel > "$TMPDIR/sentinel"\necho started > "$FLEET_RUNNER_JOB_DIR/started"\necho tests 1\n${end === 'completed' || end === 'finalizer-failed' ? '' : end === 'disconnected' ? 'sleep 1' : 'while :; do sleep 0.1; done'}\n` });
     const manifest = join(f.root, 'project.json');
     writeFileSync(manifest, JSON.stringify({ schemaVersion: 1, id: 'tmp-fixture', sourceRoot: source, sync: { include: ['run.sh'] }, profiles: { test: {
       description: 'Isolated temporary lifecycle', kind: 'test', argv: ['bash', 'run.sh'], isolatedTmp: true,
@@ -52,7 +52,7 @@ for (const end of ['completed', 'cancelled', 'timeout', 'disconnected', 'finaliz
         writeFileSync(join(record, 'allow-finalizer'), '');
         assert.equal((await runControl(f.transport, machine, 'clear-stale', run.receipt.jobId)).result, 'cleared');
       } else {
-        assert.equal(run.receipt.remote.reason, end);
+        assert.equal(run.receipt.remote.reason, end === 'disconnected' ? 'completed' : end);
         assert.equal(run.receipt.remote.lockReleased, true);
       }
       assert.equal(existsSync(temporary), false);

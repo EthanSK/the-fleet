@@ -520,10 +520,12 @@ HTTP runs over `~/.the-fleet/service.sock` (mode 0600), not an open TCP port.
 | GET /v1/runs?limit=N&project=P | Finished runs from receipts, across run stores |
 | GET /v1/runs/JOB?tail=BYTES | One receipt with bounded stdout/stderr tails |
 
-Submit returns an operation ID promptly. Poll within 75 seconds; an abandoned
-managed operation is cancelled, with remote cleanup governed by the supervisor.
-CLI polling is automatic. Output retained in the service is bounded; full job
-logs/receipts live in the private run store. `THE_FLEET_RUNS_DIRECTORY` (legacy
+Submit returns an operation ID promptly. API clients poll within 75 seconds; an
+abandoned non-detached operation is cancelled, with remote cleanup governed by
+the supervisor. CLI polling is automatic; managed CLI `run` and `submit` use the
+existing `detached: true` option so controller sleep does not abandon them.
+Output retained in the service is bounded; full job logs/receipts live in the
+private run store. `THE_FLEET_RUNS_DIRECTORY` (legacy
 `FLEET_RUNNER_RUNS_DIRECTORY`) can select an existing absolute `.noindex` store.
 
 `detached: true` (on submit, command or profile run) opts out of abandonment:
@@ -533,6 +535,13 @@ operation you only watch; it reads output without acting as its heartbeat, so
 abandoned work is still cancelled. The coordinator records where each managed
 receipt was written in a bounded `run-index.json`, so run history covers every
 run store; a pruned or unmounted receipt is listed as unavailable.
+
+After source upload is verified, a dropped SSH connection leaves the bounded
+worker job running under its original deadline. Explicit cancel still stops it.
+Logs keep draining and available declared outputs remain for normal
+`the-fleet recover JOB --machine SHIP`; no command is replayed. An upload that
+never completed is still aborted. The original interrupted receipt stays an
+error, rather than inventing a confirmed test result.
 
 Ship-settings writes re-validate the whole registry with the CLI's parser and
 need the `revision` they were based on; a stale revision gets HTTP 409 with

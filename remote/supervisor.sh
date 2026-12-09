@@ -15,8 +15,9 @@
 #   end of job       "\n@@FR-<nonce>@@END\n" on stdout (stripped by the CLI;
 #                    the random nonce means job output can't collide with it)
 #   after the job    protocol lines, then "@@FR ARTIFACTS <bytes>" + raw tar
-# Control lines from the CLI: UPLOADED, ABORT, CANCEL, ACK. End of input means
-# the CLI went away: the job is cancelled and cleaned up.
+# Control lines from the CLI: UPLOADED, ABORT, CANCEL, ACK. After verified
+# upload, losing the controller leaves this bounded job running. Explicit
+# cancellation still stops it; disconnected results use normal recovery.
 #
 # The supervisor's own stderr goes to the job's supervisor.log, so bash's job
 # notices never mix into the job's stderr.
@@ -35,9 +36,15 @@ umask 077
 # supervisor that never cleans up. The job itself gets the default back.
 trap '' PIPE
 exec 3>&1 4>&2
+HAS_CLIENT_CONTROL=1
+HAS_CLIENT_OUTPUT=1
 
 fr_proto() {
-  printf '@@FR %s\n' "$*" >&3
+  # Input EOF alone must not hide readable cleanup confirmations. Isolate
+  # printf's redirection: Bash 3.2 can close a broken fd and reuse that number
+  # for metadata later. A failed child cannot change the supervisor's fd 3.
+  [ "$HAS_CLIENT_OUTPUT" = 1 ] || return 0
+  ( printf '@@FR %s\n' "$*" >&3 ) 2>/dev/null || { HAS_CLIENT_CONTROL=0; HAS_CLIENT_OUTPUT=0; }
 }
 
 fr_fail_early() {
@@ -111,7 +118,7 @@ exec 2>>"$JOB_DIR/supervisor.log"
 SIGNALLED=''
 trap 'SIGNALLED=TERM' TERM
 trap 'SIGNALLED=INT' INT
-trap 'SIGNALLED=HUP' HUP
+trap 'HAS_CLIENT_CONTROL=0; HAS_CLIENT_OUTPUT=0' HUP
 
 # --------------------------------------------------------------- control
 # bash 3.2 can't tell a `read -t` timeout from end of input, so a background
@@ -244,11 +251,11 @@ fr_bound_cache() {
 }
 
 fr_wait_for_ack() {
-  [ "$REASON" = disconnected ] && return 1
+  [ "$HAS_CLIENT_CONTROL" = 1 ] || return 1
   _deadline=$(( $(date +%s) + 600 ))
   while [ "$(date +%s)" -lt "$_deadline" ]; do
     while fr_ctl_next; do
-      case "$CTL_LINE" in ACK) return 0 ;; NACK|EOF|ABORT|CANCEL) return 1 ;; esac
+      case "$CTL_LINE" in ACK) return 0 ;; EOF) HAS_CLIENT_CONTROL=0; return 1 ;; NACK|ABORT|CANCEL) return 1 ;; esac
     done
     sleep 0.5
   done
@@ -275,7 +282,9 @@ fr_send_artifacts() {
     rm -rf -- "$JOB_DIR/src" </dev/null >/dev/null 3>&- 4>&- &
     SOURCE_CLEANUP_PID=$!
   fi
+  [ "$HAS_CLIENT_CONTROL" = 1 ] || return 0
   fr_proto "ARTIFACTS $_bytes"
+  [ "$HAS_CLIENT_CONTROL" = 1 ] || return 0
   fr_archive_stream "$JOB_DIR" >&3 || return 1
   if fr_wait_for_ack; then
     if ! rm -f "$JOB_DIR/artifacts.pending"; then
@@ -377,7 +386,8 @@ while [ -z "$_uploaded" ]; do
   while fr_ctl_next; do
     case "$CTL_LINE" in
       UPLOADED) _uploaded=1 ;;
-      ABORT|EOF) REASON=aborted ;;
+      ABORT) REASON=aborted ;;
+      EOF) HAS_CLIENT_CONTROL=0; [ -n "$_uploaded" ] || REASON=aborted ;;
       CANCEL) REASON=cancelled ;;
     esac
   done
@@ -434,13 +444,39 @@ export FLEET_RUNNER_JOB_DIR="$JOB_DIR"
 export FLEET_RUNNER_SRC_DIR="$JOB_DIR/src"
 
 # ------------------------------------------------------------------- job
+# tee exits on a broken SSH output pipe, which closes the job's FIFO and can
+# kill its writer even when the supervisor survives. Keep draining into the
+# owned log after EPIPE; this process holds no separate job or scheduler state.
+fr_copy_log() {
+  exec python3 -c 'import errno, os, signal, sys
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+connected = True
+with open(sys.argv[1], "ab", buffering=0) as saved:
+    while True:
+        chunk = os.read(0, 65536)
+        if not chunk:
+            break
+        pending = memoryview(chunk)
+        while pending:
+            pending = pending[saved.write(pending):]
+        if connected:
+            pending = memoryview(chunk)
+            try:
+                while pending:
+                    pending = pending[os.write(1, pending):]
+            except OSError as error:
+                if error.errno != errno.EPIPE:
+                    raise
+                connected = False
+' "$1"
+}
 mkfifo "$JOB_DIR/stdout.fifo" "$JOB_DIR/stderr.fifo"
 : > "$JOB_DIR/stdout.log"
 : > "$JOB_DIR/stderr.log"
-tee -a "$JOB_DIR/stdout.log" < "$JOB_DIR/stdout.fifo" >&3 2>/dev/null &
-TEE_OUT=$!
-tee -a "$JOB_DIR/stderr.log" < "$JOB_DIR/stderr.fifo" >&4 2>/dev/null &
-TEE_ERR=$!
+fr_copy_log "$JOB_DIR/stdout.log" < "$JOB_DIR/stdout.fifo" >&3 2>/dev/null &
+LOG_OUT_PID=$!
+fr_copy_log "$JOB_DIR/stderr.log" < "$JOB_DIR/stderr.fifo" >&4 2>/dev/null &
+LOG_ERR_PID=$!
 
 JOB_STARTED=$(date +%s)
 : > "$JOB_DIR/job-started"
@@ -462,7 +498,7 @@ while kill -0 "$JOB_PGID" 2>/dev/null; do
   while fr_ctl_next; do
     case "$CTL_LINE" in
       CANCEL|ABORT) REASON=cancelled ;;
-      EOF) REASON=disconnected ;;
+      EOF) HAS_CLIENT_CONTROL=0 ;;
     esac
   done
   [ -e "$JOB_DIR/cancel-requested" ] && REASON=cancelled
@@ -485,8 +521,10 @@ if fr_group_alive "$JOB_PGID"; then
 fi
 
 # Let the log copies drain, then mark the end of job output.
-fr_wait_pid_bounded "$TEE_OUT" 10
-fr_wait_pid_bounded "$TEE_ERR" 10
-printf '\n@@FR-%s@@END\n' "$NONCE" >&3
+fr_wait_pid_bounded "$LOG_OUT_PID" 10
+fr_wait_pid_bounded "$LOG_ERR_PID" 10
+if [ "$HAS_CLIENT_OUTPUT" = 1 ]; then
+  ( printf '\n@@FR-%s@@END\n' "$NONCE" >&3 ) 2>/dev/null || { HAS_CLIENT_CONTROL=0; HAS_CLIENT_OUTPUT=0; }
+fi
 
 fr_finish

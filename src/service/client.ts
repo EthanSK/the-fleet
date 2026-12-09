@@ -228,6 +228,9 @@ export async function runClient(argv: readonly string[]): Promise<number> {
   }
   const response = await callApi(paths, 'POST', submitted ? '/v1/submit' : '/v1/command', {
     owner, cwd: process.cwd(), runsDirectory: process.env['THE_FLEET_RUNS_DIRECTORY'] ?? process.env['FLEET_RUNNER_RUNS_DIRECTORY'],
+    // A sleeping laptop cannot poll. Managed CLI work keeps its existing
+    // worker deadline and explicit Ctrl-C cancellation instead of abandonment.
+    detached: submitted !== undefined || argv[0] === 'run',
     ...(submitted ? { request: JSON.parse(readFileSync(submitted.requestFile === '-' ? 0 : submitted.requestFile, 'utf8')), machines: submitted.machines } : { argv }),
   });
   return follow(paths, String(response['operationId']));

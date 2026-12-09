@@ -468,6 +468,23 @@ test('a delayed upload refuses a job that was already cancelled', { timeout: 300
   } finally { session.closeInput(); await session.exited; env.cleanup(); }
 });
 
+test('input EOF before verified upload aborts without hiding cleanup confirmations', { timeout: 30000 }, async () => {
+  const env = testEnvironment();
+  const session = new JobSession(env.transport, supervisorCommand(testMachine(), { jobId: 'pre-upload-eof', nonce: 'abc', timeoutSeconds: 5, label: 'fixture/test' }), 'abc', { onJobStdout: () => {}, onStderr: () => {} });
+  try {
+    const ready = await session.waitFor(['READY'], 5000);
+    session.closeInput();
+    const result = await session.waitFor(['RESULT'], 5000);
+    assert.match(result.rest, /reason=aborted/);
+    await session.waitFor(['RELEASED'], 5000);
+    await session.waitFor(['BYE'], 5000);
+    await session.exited;
+    assert.equal(existsSync(join(ready.rest, 'job-started')), false);
+    assert.equal(existsSync(join(ready.rest, 'src')), false);
+    assert.equal(existsSync(join(env.remoteRoot, 'locks/heavy')), false);
+  } finally { session.closeInput(); await session.exited; env.cleanup(); }
+});
+
 test('CLI cancellation before test start returns cancelled with confirmed cleanup', { timeout: 30000 }, async () => {
   const { env, request, interrupts } = setup('echo tests 1');
   try {
@@ -483,8 +500,8 @@ test('CLI cancellation before test start returns cancelled with confirmed cleanu
 
 for (const end of ['completed', 'failed', 'timeout', 'cancelled', 'disconnected'] as const) {
   test(`finalizer runs after ${end} before source deletion`, { timeout: 30000 }, async () => {
-    const slow = ['timeout', 'cancelled', 'disconnected'].includes(end);
-    const { env, request, interrupts } = setup(slow ? 'echo RUNNING; sleep 20' : `echo tests 1; exit ${end === 'failed' ? 7 : 0}`, {
+    const slow = ['timeout', 'cancelled'].includes(end);
+    const { env, request, interrupts } = setup(end === 'disconnected' ? 'echo RUNNING; sleep 1; echo tests 1' : slow ? 'echo RUNNING; sleep 20' : `echo tests 1; exit ${end === 'failed' ? 7 : 0}`, {
       ...(end === 'timeout' ? { timeoutMinutes: .05 } : {}),
       finalizer: { argv: ['bash', '-c', 'test -f run.sh && echo FINALIZER_SAW_SOURCE'], timeoutSeconds: 3 },
     });
@@ -506,13 +523,122 @@ for (const end of ['completed', 'failed', 'timeout', 'cancelled', 'disconnected'
         if (end === 'cancelled') interrupts.trigger(); else supervisor?.stdin.end();
       }
       const run = await pending;
-      assert.equal(run.receipt.outcome, end === 'completed' ? 'passed' : end === 'failed' ? 'failed' : end === 'timeout' ? 'timed-out' : 'cancelled', JSON.stringify(run.receipt));
+      assert.equal(run.receipt.outcome, end === 'completed' || end === 'disconnected' ? 'passed' : end === 'failed' ? 'failed' : end === 'timeout' ? 'timed-out' : 'cancelled', JSON.stringify(run.receipt));
       const directory = join(env.remoteRoot, 'jobs', run.receipt.jobId);
       assert.equal(existsSync(join(directory, 'finalizer.done')), true);
       assert.match(readFileSync(join(directory, 'finalizer.log'), 'utf8'), /FINALIZER_SAW_SOURCE/);
       assert.equal(existsSync(join(directory, 'src')), false);
-      assert.equal(run.receipt.remote.lockReleased, true);
+      assert.equal(run.receipt.remote.lockReleased, true, 'input EOF alone must not hide readable cleanup confirmation');
+      if (end === 'disconnected') {
+        assert.match(readFileSync(join(directory, 'result'), 'utf8'), /reason=completed\nexit_code=0\n/);
+        assert.equal(existsSync(join(env.remoteRoot, 'locks/shared', run.receipt.jobId)), false);
+      }
     } finally { env.cleanup(); }
+  });
+}
+
+for (const hasHangup of [false, true]) {
+test(`controller pipe loss ${hasHangup ? 'with' : 'without'} HUP preserves execution, metadata and recoverable output`, { timeout: 30000 }, async () => {
+  const { env, request } = setup(`echo once >> "$FLEET_RUNNER_JOB_DIR/meta/fixture-command-count"
+echo RUNNING
+while [ ! -f "$FLEET_RUNNER_JOB_DIR/allow-finish" ]; do sleep 0.05; done
+python3 -c 'import sys; sys.stdout.write("o" * 262144); sys.stderr.write("e" * 262144)'
+echo tests 1
+echo report > result.txt`, {
+    artifacts: ['result.txt'],
+    finalizer: { argv: ['bash', '-c', 'echo once >> "$FLEET_RUNNER_JOB_DIR/meta/fixture-finalizer-count"'], timeoutSeconds: 3 },
+  });
+  let supervisor: RemoteProcess | undefined;
+  let resolveRunning = () => {};
+  const running = new Promise<void>(resolve => { resolveRunning = resolve; });
+  const transport = { description: env.transport.description, isConnectionFailure: () => false, start: (command: string) => {
+    const remote = env.transport.start(command);
+    if (command.includes('fleet-runner-supervisor')) supervisor = remote;
+    return remote;
+  } };
+  const stdout = new Writable({ write(chunk, _encoding, done) {
+    env.stdout.write(chunk); if (env.stdout.text.includes('RUNNING')) resolveRunning(); done();
+  } });
+  const pending = runProfile({ ...request, transport, io: { ...request.io, stdout } });
+  let directory = '';
+  try {
+    await Promise.race([running, pending.then(run => assert.fail(`No RUNNING marker: ${run.receipt.summary}`))]);
+    assert.ok(supervisor);
+    const jobId = readdirSync(join(env.remoteRoot, 'jobs')).find(name => name.includes('fixture-test'));
+    assert.ok(jobId);
+    directory = join(env.remoteRoot, 'jobs', jobId);
+    supervisor.stdin.end(); supervisor.stdout.destroy(); supervisor.stderr.destroy();
+    assert.equal(await waitUntil(() => readFileSync(join(directory, 'control.in'), 'utf8').includes('EOF'), 5000), true);
+    const ownerPath = existsSync(join(env.remoteRoot, 'locks/shared', jobId, 'owner'))
+      ? join(env.remoteRoot, 'locks/shared', jobId, 'owner') : join(env.remoteRoot, 'locks/heavy/owner');
+    const supervisorPid = Number(/^supervisor_pid=(\d+)$/m.exec(readFileSync(ownerPath, 'utf8'))?.[1]);
+    assert.ok(supervisorPid > 1);
+    if (hasHangup) process.kill(supervisorPid, 'SIGHUP');
+    assert.equal((await runControl(env.transport, testMachine(), 'clear-stale', jobId)).result, 'busy');
+    assert.equal(existsSync(join(directory, 'result')), false, 'disconnect must not finish or release a running job');
+    writeFileSync(join(directory, 'allow-finish'), '');
+    const run = await pending;
+    assert.equal(run.receipt.outcome, 'error', 'lost delivery remains an error until normal recovery');
+    const result = readFileSync(join(directory, 'result'), 'utf8');
+    assert.match(result, /reason=completed\nexit_code=0\n/);
+    assert.equal(result.startsWith(`job_id=${jobId}\n`), true);
+    assert.equal(result.includes('@@FR'), false, 'closed protocol descriptors must not be reused for metadata');
+    for (const line of readFileSync(join(directory, 'meta/artifact-hashes'), 'utf8').trim().split('\n')) {
+      assert.match(line, /^[a-f0-9]{64}  /);
+    }
+    assert.match(readFileSync(join(directory, 'stdout.log'), 'utf8'), new RegExp(`o{262144}`));
+    assert.equal(readFileSync(join(directory, 'stderr.log'), 'utf8'), 'e'.repeat(262144));
+    assert.equal(readFileSync(join(directory, 'meta/fixture-command-count'), 'utf8'), 'once\n');
+    assert.equal(readFileSync(join(directory, 'meta/fixture-finalizer-count'), 'utf8'), 'once\n');
+    assert.equal(existsSync(join(directory, 'src')), false);
+    assert.equal(existsSync(join(directory, 'artifacts.pending')), true);
+    const recovered = await recoverArtifacts(env.paths, env.transport, testMachine(), jobId);
+    assert.equal(readFileSync(join(recovered, 'result.txt'), 'utf8'), 'report\n');
+    assert.equal(existsSync(join(directory, 'artifacts.pending')), false);
+    assert.equal(existsSync(join(directory, 'artifacts.tar')), false);
+  } finally {
+    if (directory && existsSync(directory)) writeFileSync(join(directory, 'allow-finish'), '');
+    await pending.catch(() => {});
+    env.cleanup();
+  }
+});
+}
+
+for (const reason of ['timeout', 'cancelled'] as const) {
+  test(`disconnected execution still obeys ${reason === 'timeout' ? 'its deadline' : 'exact-job cancellation'}`, { timeout: 30000 }, async () => {
+    const { env, request } = setup('echo RUNNING; sleep 20', {
+      ...(reason === 'timeout' ? { timeoutMinutes: .05 } : {}),
+      finalizer: { argv: ['bash', '-c', 'echo once >> "$FLEET_RUNNER_JOB_DIR/meta/fixture-finalizer-count"'], timeoutSeconds: 3 },
+    });
+    let supervisor: RemoteProcess | undefined;
+    let resolveRunning = () => {};
+    const running = new Promise<void>(resolve => { resolveRunning = resolve; });
+    const transport = { description: env.transport.description, isConnectionFailure: () => false, start: (command: string) => {
+      const remote = env.transport.start(command);
+      if (command.includes('fleet-runner-supervisor')) supervisor = remote;
+      return remote;
+    } };
+    const stdout = new Writable({ write(chunk, _encoding, done) {
+      env.stdout.write(chunk); if (env.stdout.text.includes('RUNNING')) resolveRunning(); done();
+    } });
+    const pending = runProfile({ ...request, transport, io: { ...request.io, stdout } });
+    try {
+      await Promise.race([running, pending.then(run => assert.fail(`No RUNNING marker: ${run.receipt.summary}`))]);
+      assert.ok(supervisor);
+      const jobId = readdirSync(join(env.remoteRoot, 'jobs')).find(name => name.includes('fixture-test'));
+      assert.ok(jobId);
+      supervisor.stdin.end(); supervisor.stdout.destroy(); supervisor.stderr.destroy();
+      if (reason === 'cancelled') {
+        assert.equal((await runControl(env.transport, testMachine(), 'cancel', jobId)).result, 'cancel-requested');
+      }
+      const run = await pending;
+      assert.equal(run.receipt.outcome, 'error', 'a disconnected client must not invent a confirmed result');
+      const directory = join(env.remoteRoot, 'jobs', jobId);
+      assert.match(readFileSync(join(directory, 'result'), 'utf8'), new RegExp(`reason=${reason}\\nexit_code=143\\n`));
+      assert.equal(readFileSync(join(directory, 'meta/fixture-finalizer-count'), 'utf8'), 'once\n');
+      assert.equal(existsSync(join(directory, 'src')), false);
+      assert.equal(existsSync(join(env.remoteRoot, 'locks/shared', jobId)), false);
+    } finally { await pending.catch(() => {}); env.cleanup(); }
   });
 }
 

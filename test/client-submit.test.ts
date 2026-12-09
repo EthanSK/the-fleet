@@ -23,7 +23,7 @@ async function fixture() {
       const path = request.url ?? '';
       calls.push({ path, body: value as Record<string, unknown> });
       const result = path === '/v1/health' ? { application: 'The Fleet', protocolVersion: 1 }
-        : path === '/v1/submit' ? { operationId: 'a'.repeat(24) }
+        : path === '/v1/submit' || path === '/v1/command' ? { operationId: 'a'.repeat(24) }
         : path === '/v1/submit/plan' ? { planned: true }
         : { status: 'complete', exitCode: 0, output: '', nextOffset: 0 };
       response.writeHead(200, { 'content-type': 'application/json' });
@@ -35,8 +35,8 @@ async function fixture() {
     calls,
     run: (args: readonly string[], environment: NodeJS.ProcessEnv = {}, input: Record<string, unknown> = {
       source: '.', files: ['package.json'], command: ['node', '--version'], kind: 'check', timeoutMinutes: 1,
-    }) => new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
-      const child = spawn(process.execPath, [cli, 'submit', '-', ...args], {
+    }, prefix: readonly string[] = ['submit', '-']) => new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
+      const child = spawn(process.execPath, [cli, ...prefix, ...args], {
         env: { ...process.env, THE_FLEET_HOME: root, THE_FLEET_MACHINE: undefined, ...environment }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 10_000,
       });
       let stderr = '';
@@ -58,6 +58,7 @@ test('normal submit --machine pins the requested worker in the real API payload'
   try {
     assert.equal((await f.run(['--machine', 'm1max'])).code, 0);
     assert.deepEqual(f.calls.find((call) => call.path === '/v1/submit')?.body['machines'], ['m1max']);
+    assert.equal(f.calls.find((call) => call.path === '/v1/submit')?.body['detached'], true, 'CLI work must survive missing polls while its laptop sleeps');
   } finally { await f.close(); }
 });
 
@@ -68,6 +69,19 @@ test('submit accepts equals syntax for the worker and owner', async () => {
     const body = f.calls.find((call) => call.path === '/v1/submit')?.body;
     assert.deepEqual(body?.['machines'], ['m1max']);
     assert.equal(body?.['owner'], 'explicit-owner');
+  } finally { await f.close(); }
+});
+
+test('saved managed CLI runs detach from polling abandonment while ordinary commands keep it', async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.run([], {}, undefined, ['run', 'fixture', 'test'])).code, 0);
+    const managed = f.calls.find(call => call.path === '/v1/command');
+    assert.equal(managed?.body['detached'], true);
+    assert.deepEqual(managed?.body['argv'], ['run', 'fixture', 'test']);
+    f.calls.length = 0;
+    assert.equal((await f.run([], {}, undefined, ['status', '--machine', 'mini'])).code, 0);
+    assert.equal(f.calls.find(call => call.path === '/v1/command')?.body['detached'], false);
   } finally { await f.close(); }
 });
 

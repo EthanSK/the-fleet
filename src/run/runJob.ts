@@ -17,7 +17,8 @@
 //
 // Ctrl-C: the first interrupt asks the supervisor to cancel (it stops the
 // job's process group, cleans up and releases the lock); a second interrupt
-// drops the connection, which the supervisor also treats as a cancel.
+// drops the connection. After verified upload, the supervisor continues under
+// its own deadline unless it received that explicit cancellation.
 
 import { profileWorkload } from './capacity.ts';
 import { createHash, randomBytes } from 'node:crypto';
