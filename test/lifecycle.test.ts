@@ -276,6 +276,57 @@ test('rejected artifact cannot be counted as returned', { timeout: 30000 }, asyn
   } finally { env.cleanup(); }
 });
 
+test('internal archive failure keeps the original reports for exact recovery without replay', { timeout: 30000 }, async () => {
+  const { env, request } = setup(`echo once >> "$FLEET_RUNNER_JOB_DIR/meta/count"
+python3 -c 'from pathlib import Path; d=Path("reports"); d.mkdir(); [(d / str(i)).write_text("x") for i in range(2100)]'
+echo tests 1`, { artifacts: ['reports'], maxArtifactMiB: 1 });
+  try {
+    const run = await runProfile(request);
+    const job = run.receipt.jobId;
+    const directory = join(env.remoteRoot, 'jobs', job);
+    const original = readFileSync(run.receiptPath);
+    assert.equal(run.receipt.outcome, 'error');
+    assert.equal(run.receipt.remote.exitCode, 0);
+    assert.equal(run.receipt.remote.lockReleased, false);
+    assert.equal(existsSync(join(directory, 'artifacts.pending')), false);
+    assert.equal(readdirSync(join(directory, 'src/reports')).length, 2100);
+    assert.equal((await runControl(env.transport, request.machine, 'clear-stale', job, 4)).result, 'cleared');
+    const recovered = await recoverArtifacts(env.paths, env.transport, request.machine, job);
+    assert.equal(readdirSync(join(recovered, 'reports')).length, 2100);
+    assert.equal(readFileSync(join(directory, 'meta/count'), 'utf8'), 'once\n');
+    assert.deepEqual(readFileSync(run.receiptPath), original);
+    assert.equal(existsSync(join(directory, 'artifacts.pending')), false);
+    assert.equal(existsSync(join(directory, 'src')), false);
+  } finally { env.cleanup(); }
+});
+
+test('one missing report allows explicit partial recovery of verified files only', { timeout: 30000 }, async () => {
+  const { env, request } = setup('echo present > first.txt; echo tests 1', { artifacts: ['first.txt', 'second.txt'] });
+  try {
+    const run = await runProfile(request);
+    const job = run.receipt.jobId;
+    const directory = join(env.remoteRoot, 'jobs', job);
+    const original = readFileSync(run.receiptPath);
+    assert.equal(run.receipt.outcome, 'error');
+    assert.deepEqual(run.receipt.missingArtifacts, ['second.txt']);
+    writeFileSync(env.paths.machinesFile, JSON.stringify({ schemaVersion: 1, defaultMachine: 'mini', machines: [request.machine] }));
+    const args = ['recover', job, '--machine', 'mini'];
+    assert.equal(await main(args, env.context), 8);
+    assert.equal(existsSync(join(directory, 'artifacts.pending')), true);
+    assert.equal(await main([...args, '--allow-partial'], env.context), 8);
+    const parent = join(env.paths.runsDir, job);
+    const copies = readdirSync(parent).filter(name => name.startsWith('recovered-'));
+    assert.equal(copies.length, 1);
+    const copy = join(parent, String(copies[0]));
+    assert.equal(readFileSync(join(copy, 'artifacts/first.txt'), 'utf8'), 'present\n');
+    assert.deepEqual(JSON.parse(readFileSync(join(copy, 'recovery.json'), 'utf8')).missingArtifacts, ['second.txt']);
+    assert.ok(env.stderr.text.includes('second.txt') && env.stderr.text.includes(copy));
+    assert.equal(existsSync(join(directory, 'artifacts.pending')), false);
+    assert.equal(existsSync(join(directory, 'artifacts.tar')), false);
+    assert.deepEqual(readFileSync(run.receiptPath), original);
+  } finally { env.cleanup(); }
+});
+
 test('oversized sparse artifacts retain their only source copy and ownership before transfer', { timeout: 30000 }, async () => {
   const { env, request } = setup("python3 -c \"with open('sparse.bin','wb') as f: f.truncate(2*1024*1024)\"; echo tests 1", { artifacts: ['sparse.bin'], maxArtifactMiB: 1 });
   try {
@@ -495,6 +546,7 @@ test('CLI cancellation before test start returns cancelled with confirmed cleanu
     assert.equal(run.receipt.outcome, 'cancelled');
     assert.equal(run.receipt.timing.remoteStartedAt, null);
     assert.equal(run.receipt.remote.lockReleased, true);
+    assert.equal(env.transport.commands.length, 2, 'only preflight and supervisor, no upload');
   } finally { env.cleanup(); }
 });
 

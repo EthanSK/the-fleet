@@ -58,6 +58,7 @@ interface Operation {
   offset: number;
   lastSeen: number;
   cancelRequested: boolean;
+  interruptedCancel?: Promise<void>;
   forceDisconnectRequested?: boolean;
   interrupts: Interrupts;
   onDiskSpaceProblem: DiskSpaceProblemHandler;
@@ -225,6 +226,17 @@ export function startApi(paths: StatePaths, coordinator = new Coordinator(paths)
     };
   }
 
+  function cancelInterrupted(operation: Operation): Promise<void> {
+    // Share concurrent requests. A refused attempt can be retried after
+    // reconnecting to the original ship. Found and fixed by GPT-6.3 Astra.
+    return operation.interruptedCancel ??= coordinator.cancelInterrupted(operation.id, transportFor).then(() => {
+      operation.cancelRequested = true;
+    }).catch((error: unknown) => {
+      delete operation.interruptedCancel;
+      throw error;
+    });
+  }
+
   function createOperation(owner: string, meta: OperationMeta, execute: (operation: Operation, output: Writable) => Promise<number>): Operation {
     // Run-path validation can wait on removable storage. A stop may have
     // happened before that validation returned.
@@ -253,7 +265,13 @@ export function startApi(paths: StatePaths, coordinator = new Coordinator(paths)
       // Exit 1 is kept for compatibility, but an unexpected exception is a
       // Fleet error, not a failed job.
       operation.outcome = error instanceof FleetError ? operationOutcome(error.exitCode, operation.latestRun) : 'error';
-    }).finally(() => {
+    }).finally(async () => {
+      // The stream can close while a cancel is in flight. Keep the original
+      // error receipt even if the exact-job request succeeds. Found and fixed by GPT-6.3 Astra.
+      if (operation.cancelRequested && coordinator.reservationById(id)?.state === 'unverified') {
+        try { await cancelInterrupted(operation); }
+        catch (error) { output.write(`${error instanceof Error ? error.message : 'Cancellation unconfirmed.'}\n`); }
+      }
       operation.status = 'complete';
       operation.finishedAt = Date.now();
       // Finished output is bounded too; durable job details remain in receipts.
@@ -435,8 +453,10 @@ export function startApi(paths: StatePaths, coordinator = new Coordinator(paths)
           if (forceDisconnect && !operation.forceDisconnectRequested) {
             operation.forceDisconnectRequested = true; operation.interrupts.trigger();
           }
+        } else if (operation.outcome !== 'cancelled' || !operation.cancelRequested) {
+          await cancelInterrupted(operation);
         }
-        return json(response, 200, { cancellationRequested: true });
+        return json(response, 200, { cancellationRequested: operation.cancelRequested });
       }
       if (method !== 'GET') return json(response, 405, { error: 'Method not supported.', code: 'invalid' });
       const requestedOffset = Number(url.searchParams.get('offset') ?? 0);

@@ -68,7 +68,7 @@ try:
     while data := source.read(1024 * 1024):
         sys.stdout.buffer.write(data)
     sys.stdout.buffer.flush()
-    if select.select([sys.stdin], [], [], 600)[0] and sys.stdin.buffer.readline(1024) == b'ACK\n':
+    if select.select([sys.stdin], [], [], 600)[0] and sys.stdin.buffer.readline(1024) in (b'ACK\n', b'ACK-PARTIAL\n'):
         source.close()
         if scratch:
             scratch['cleanup_archive'](job, acknowledged=True)

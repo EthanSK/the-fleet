@@ -47,7 +47,7 @@ Runs
   the-fleet plan <project> <profile> [--source <dir>] [--machine <name>] [--files] [--preflight] [--json] [-- <args>]
   the-fleet run <project> <profile> [--source <dir>] [--machine <name> | --machines <name,...>] [--dry-run] [--ignore-heavy-processes] [-- <args>]
   the-fleet results [<job-id>] [--project <project>] [--limit <n>] [--json]
-  the-fleet recover <job-id> [--machine <name>]
+  the-fleet recover <job-id> [--machine <name>] [--allow-partial]
 
 Machines
   the-fleet machines

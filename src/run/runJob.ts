@@ -68,8 +68,8 @@ export class Interrupts {
 
   /** Returns false when no job is listening, so the CLI can simply exit. */
   trigger(): boolean {
-    if (!this.listener) return false;
     this.count += 1;
+    if (!this.listener) return false;
     this.listener(this.count);
     return true;
   }
@@ -216,6 +216,7 @@ async function executeProfile(request: RunRequest, sessionStarting: () => void):
   const jobId = request.jobId ?? makeJobId(request.project.manifest.id, request.profileName, requestedAt);
   const nonce = randomBytes(12).toString('hex');
   const { profile, plan, git, script, label, finalizerScript } = await planRun(request, jobId);
+  if (request.interrupts?.requested) throw new FleetError('cancelled', 'Cancelled before admission.');
   if (profile.sourceTransfer === 'rsync' && !transport.startRsync) throw usageError('This transport does not support rsync.');
 
   io.status(`${label} on ${machine.id}: ${plan.fileCount} files${plan.symlinkCount ? ` + ${plan.symlinkCount} links` : ''}, ${formatMiB(plan.totalBytes)}, source ${plan.digest.slice(0, 12)}`);
@@ -249,6 +250,12 @@ async function executeProfile(request: RunRequest, sessionStarting: () => void):
   const runDirectory = await createRunDirectory(paths, jobId);
   await fs.writeFile(join(runDirectory, 'source-manifest.tsv'), plan.manifestText, { mode: 0o600 });
   await fs.writeFile(join(runDirectory, 'command.sh'), script, { mode: 0o600 });
+  // Last await before the session and interrupt listener. A cancel during
+  // preparation must leave no remote owner. Found and fixed by GPT-6.3 Astra.
+  if (request.interrupts?.requested) {
+    await fs.rm(runDirectory, { recursive: true, force: true });
+    throw new FleetError('cancelled', 'Cancelled before admission.');
+  }
   const stdoutLog = createWriteStream(join(runDirectory, 'stdout.log'), { mode: 0o600 });
   const stderrLog = createWriteStream(join(runDirectory, 'stderr.log'), { mode: 0o600 });
 
@@ -303,7 +310,7 @@ async function executeProfile(request: RunRequest, sessionStarting: () => void):
   request.interrupts?.onInterrupt((count) => {
     if (count === 1) {
       cancelRequested = true;
-      io.status(`Cancelling on ${machine.id}. Press Ctrl-C again to disconnect (the job is still stopped remotely).`);
+      io.status(`Cancelling on ${machine.id}. Press Ctrl-C again to disconnect.`);
       session.send(jobStarted ? 'CANCEL' : 'ABORT');
     } else {
       session.kill();
@@ -325,6 +332,7 @@ async function executeProfile(request: RunRequest, sessionStarting: () => void):
 
     // ---- upload
     io.status(`Uploading to ${machine.id}`);
+    if (cancelRequested) throw new FleetError('transport', 'Cancellation before upload was not confirmed.');
     try {
       const members = uploadMembers(plan, profile, script, finalizerScript, machine);
       if (profile.sourceTransfer === 'rsync') {
@@ -353,7 +361,7 @@ async function executeProfile(request: RunRequest, sessionStarting: () => void):
       session.send('ABORT');
       throw error;
     }
-    session.send('UPLOADED');
+    if (!cancelRequested) session.send('UPLOADED');
 
     // ---- job
     const started = await session.waitFor(['STARTED', 'RESULT', 'ERROR'], timing.readyTimeoutMs);
@@ -440,9 +448,6 @@ async function executeProfile(request: RunRequest, sessionStarting: () => void):
   for (const line of session.linesWith('ARTIFACT-REJECTED')) state.notes.push(`artifact rejected (symlink or unsafe path): ${line.rest}`);
   if (session.linesWith('ARTIFACTS-TOO-LARGE').length > 0) {
     state.notes.push(`artifacts exceed ${profile.maxArtifactMiB} MiB and were not returned`);
-    state.missingArtifacts.push(...profile.artifacts.filter((artifact) => !state.missingArtifacts.includes(artifact)));
-  }
-  if (state.artifactError) {
     state.missingArtifacts.push(...profile.artifacts.filter((artifact) => !state.missingArtifacts.includes(artifact)));
   }
   // A rejected path or a failed archive is not a returned artifact. Verify

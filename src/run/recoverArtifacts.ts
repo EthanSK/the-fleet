@@ -15,7 +15,8 @@ export class NoRetainedArchiveError extends FleetError {
   constructor() { super('artifactVerification', 'no retained artifact archive'); }
 }
 
-export async function recoverArtifacts(paths: StatePaths, transport: Transport, machine: Machine, jobId: string, status?: (line: string) => void): Promise<string> {
+export async function recoverArtifacts(paths: StatePaths, transport: Transport, machine: Machine, jobId: string,
+  status?: (line: string) => void, options: { allowPartial?: boolean } = {}): Promise<string> {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(jobId)) throw usageError('Invalid job id.');
   const parent = join(paths.runsDir, jobId);
   ensurePrivateDir(parent);
@@ -54,19 +55,32 @@ export async function recoverArtifacts(paths: StatePaths, transport: Transport, 
       const space = line.rest.indexOf(' '); return [line.rest.slice(space + 1), line.rest.slice(0, space)] as const;
     }));
     const result = await extractTarSafely(archive, join(directory, 'artifacts'), { allowedRoots: roots as string[], maxBytes, expectedHashes });
-    if ((roots as string[]).some(root => !result.files.some(file => file.path === root || file.path.startsWith(`${root}/`)))) throw new Error('Declared output has no verified returned content.');
+    // A missing declaration can be accepted explicitly. Never skip a hash,
+    // including one whose path became a directory. Found and fixed by GPT-6.3 Astra.
+    if (!result.files.length || result.files.length !== expectedHashes.size) {
+      throw new FleetError('artifactVerification', 'Declared output has no verified returned content.');
+    }
+    const missingArtifacts = (roots as string[]).filter(root => !result.files.some(file => file.path === root || file.path.startsWith(`${root}/`)));
+    const incomplete = missingArtifacts.length > 0;
+    const missing = `Missing output: ${missingArtifacts.join(', ')}`;
+    if (incomplete && !options.allowPartial) {
+      throw new FleetError('artifactVerification', missing, [`To recover the verified files: the-fleet recover ${jobId} --machine ${machine.id} --allow-partial`]);
+    }
     // Save the recovery evidence before allowing deletion of the remote copy.
-    writeFileSync(join(directory, 'recovery.json'), JSON.stringify({ jobId, machine: machine.id, recoveredAt: new Date().toISOString(), artifacts: result.files,
+    writeFileSync(join(directory, 'recovery.json'), JSON.stringify({ jobId, machine: machine.id, recoveredAt: new Date().toISOString(), artifacts: result.files, missingArtifacts,
       ...(originalMaxBytes === undefined ? {} : { artifactAllowance: { originalMaxBytes, maxBytes } }) }, null, 2));
     verified = true;
-    session.send('ACK');
-    status?.(`Output verified. Waiting for cleanup on ${machine.id}.`);
+    const recovered = join(directory, 'artifacts');
+    if (incomplete) status?.(`Partial recovery: ${recovered}`);
+    session.send(incomplete ? 'ACK-PARTIAL' : 'ACK');
+    if (!incomplete) status?.(`Output verified. Waiting for cleanup on ${machine.id}.`);
     await session.waitFor(['RECOVERED'], 45000);
     await session.waitFor(['BYE'], 45000);
     rmSync(archive);
-    return join(directory, 'artifacts');
+    if (incomplete) throw new FleetError('artifactVerification', missing);
+    return recovered;
   } catch (error) {
-    session.send('NACK');
+    if (!verified) session.send('NACK');
     throw error;
   } finally {
     session.closeInput();

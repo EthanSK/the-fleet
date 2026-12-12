@@ -114,6 +114,18 @@ final class WorkerStatusTests: XCTestCase {
         XCTAssertEqual(status.job?.jobID, "unknown-job")
         XCTAssertNil(status.job?.operationID)
         XCTAssertNil(status.job?.owner)
+        XCTAssertEqual(status.job?.cancelCommand(machineID: "desk"), "the-fleet cancel --machine desk --job unknown-job")
+    }
+
+    func testDisconnectedSharedJobKeepsExactTerminalCommandOnlyForValidIDs() {
+        let lease = Observations.reservation(kind: "managed", state: "unverified", jobId: "original-job")
+        let operation = Observations.operation(status: "complete", exitCode: 5, jobIds: ["original-job"])
+        for id in ["original-job", "-", "bad job"] {
+            let health = #"{"complete":true,"lock":{"state":"free"},"sharedLocks":[{"state":"busy","jobId":"\#(id)"}]}"#
+            let status = WorkerStatus.derive(Observations.worker(health: health, assignments: [lease]), reservations: [], operations: [operation])
+            XCTAssertNil(status.job?.operationID)
+            XCTAssertEqual(status.job?.cancelCommand(machineID: "desk"), id == "original-job" ? "the-fleet cancel --machine desk --job original-job" : nil)
+        }
     }
 
     func testLegacyWorkerResponsesStillDecodeWithoutSharedFields() {

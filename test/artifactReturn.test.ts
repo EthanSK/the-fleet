@@ -119,6 +119,22 @@ test('failed verification removes its local copy and sends NACK to the real reco
   } finally { env.cleanup(); }
 });
 
+test('partial recovery never accepts bad or missing hashed files', { timeout: 15_000 }, async () => {
+  const { env, job, remote, archive } = await retainedFixture();
+  const hashes = join(remote, 'meta/artifact-hashes');
+  const original = readFileSync(hashes, 'utf8');
+  writeFileSync(join(remote, 'meta/artifacts'), 'result.txt\nmissing.txt\n');
+  try {
+    for (const manifest of [`${'0'.repeat(64)}  result.txt\n`, original + `${'0'.repeat(64)}  missing.txt\n`]) {
+      writeFileSync(hashes, manifest);
+      await assert.rejects(recoverArtifacts(env.paths, env.transport, testMachine(), job, undefined, { allowPartial: true }), /hash|missing from/i);
+      assert.deepEqual(readdirSync(join(env.paths.runsDir, job)), []);
+      assert.equal(existsSync(join(remote, 'artifacts.pending')), true);
+      assert.deepEqual(readFileSync(join(remote, 'artifacts.tar')), archive);
+    }
+  } finally { env.cleanup(); }
+});
+
 test('lost confirmation after ACK preserves the verified local recovery and receipt', { timeout: 15_000 }, async () => {
   const { env, job, remote, content } = await retainedFixture();
   const script = readFileSync(new URL('../remote/recover.py', import.meta.url), 'utf8');

@@ -73,7 +73,9 @@ async function follow(paths: StatePaths, id: string): Promise<number> {
   let offset = 0;
   let interrupts = 0;
   const cancel = () => { interrupts += 1; void callApi(paths, 'POST', `/v1/operations/${id}/cancel`,
-    interrupts > 1 ? { forceDisconnect: true } : {}).catch(() => {}); };
+    interrupts > 1 ? { forceDisconnect: true } : {}).catch((error: unknown) => {
+      process.stderr.write(`Cancellation unconfirmed: ${error instanceof Error ? error.message : String(error)}\n`);
+    }); };
   process.on('SIGINT', cancel);
   try {
     for (;;) {

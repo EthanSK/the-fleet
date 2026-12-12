@@ -54,6 +54,13 @@ public struct CurrentJob: Sendable, Equatable {
     public let operationID: String?
     /// The supervisor stopped but job processes remain.
     public let orphaned: Bool
+
+    /// Target the displayed job even after its operation disconnects. Never
+    /// substitute a ship-wide cancel. Found and fixed by GPT-6.3 Astra. — GPT-6.3 Astra
+    public func cancelCommand(machineID: String) -> String? {
+        guard let jobID, jobID.wholeMatch(of: #/[a-z0-9][a-z0-9-]*/#) != nil else { return nil }
+        return "the-fleet cancel --machine \(machineID) --job \(jobID)"
+    }
 }
 
 public struct WorkerStatus: Sendable, Equatable {

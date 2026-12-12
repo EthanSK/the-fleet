@@ -543,6 +543,20 @@ Logs keep draining and available declared outputs remain for normal
 never completed is still aborted. The original interrupted receipt stays an
 error, rather than inventing a confirmed test result.
 
+Cancel during source preparation prevents the supervisor from starting.
+After a disconnect, cancelling a retained operation checks the original
+reservation, ship identity and exact live job again. A successful request
+means cancellation was requested. If the target cannot be verified, inspect
+`the-fleet status --machine SHIP` before using `the-fleet cancel --machine SHIP --job JOB`.
+Cancellation never releases a reservation on its own.
+
+If a declared report is missing, ordinary recovery keeps the archive.
+`the-fleet recover JOB --machine SHIP --allow-partial` saves the verified
+files and lists missing outputs in `recovery.json` before acknowledging the
+partial return. This clears the pending archive. Incomplete output still
+exits 8 and the original receipt stays unchanged. A hash or extraction
+failure always leaves the remote copy in place.
+
 Ship-settings writes re-validate the whole registry with the CLI's parser and
 need the `revision` they were based on; a stale revision gets HTTP 409 with
 `code: "revision-conflict"`. Changing a ship's pairing or remote folder is

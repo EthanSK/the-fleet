@@ -132,6 +132,11 @@ FLEET_STATUS_DISK_PY
         _owner="$LOCK/owner"
         _job=$(fr_kv_get "$_owner" job_id)
         _job_dir=$(fr_kv_get "$_owner" job_dir)
+        if [ -n "$EXPECTED_JOB" ] && { [ "$_job" != "$EXPECTED_JOB" ] || [ "$_job_dir" != "$FR_ROOT/jobs/$EXPECTED_JOB" ] ||
+            [ -L "$LOCK" ] || [ -L "$_owner" ] || [ -L "$_job_dir" ]; }; then
+          printf 'result=unverified job-not-found\n'
+          exit 0
+        fi
         case "$_state" in
           *orphaned-processes)
             _pgid=$(fr_kv_get "$_owner" job_pgid)
@@ -154,8 +159,8 @@ FLEET_STATUS_DISK_PY
             fi
             ;;
           *)
-            if [ -n "$_job_dir" ] && [ -f "$_job_dir/.fleet-job" ]; then
-              : > "$_job_dir/cancel-requested"
+            if [ -n "$_job_dir" ] && [ -f "$_job_dir/.fleet-job" ] && [ ! -L "$_job_dir/cancel-requested" ] &&
+                : > "$_job_dir/cancel-requested"; then
               printf 'result=cancel-requested %s\n' "$_job"
             else
               printf 'result=unverified %s\n' "$_job"

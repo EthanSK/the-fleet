@@ -12,7 +12,7 @@ import { FleetError, RunNotStartedError } from '../errors.ts';
 import type { Machine } from '../schema/machines.ts';
 import { loadAgentBridgeRoute, type AgentBridgeRoute } from '../transport/agentBridgeConfig.ts';
 import { SshTransport } from '../transport/sshTransport.ts';
-import type { PortForward, RemoteProcess } from '../transport/transport.ts';
+import type { PortForward, RemoteProcess, Transport } from '../transport/transport.ts';
 import { PortForwarding, type ForwardingOptions, type PublicForwarding } from './forwarding.ts';
 import { fetchPreflight, fetchStatus, runControl, type RemoteStatus, type ControlResult } from '../run/remoteChecks.ts';
 import { evaluatePreflight, type PreflightReport } from '../run/preflight.ts';
@@ -665,6 +665,27 @@ export class Coordinator {
       }
       this.observations.delete(request.machine.id);
       this.persist();
+    }
+  }
+
+  /** A lost stream can leave a live job. Recheck the claim and exact owner,
+   * without releasing either. Found and fixed by GPT-6.3 Astra. — GPT-6.3 Astra */
+  async cancelInterrupted(id: string, transportFor: (machine: Machine) => Transport): Promise<void> {
+    const lease = this.reservations.get(id);
+    const machine = this.dependencies.machines().find(candidate => candidate.id === lease?.machineId);
+    if (!machine || lease?.kind !== 'managed' || lease.state !== 'unverified' || !lease.jobId) {
+      throw new FleetError('machineBusy', 'No interrupted managed job matches this operation.');
+    }
+    const { jobId } = lease;
+    const { report } = await this.inspect(machine, true, [jobId]);
+    if (!report?.complete || report.fingerprint !== lease.fingerprint || !this.destinationIsCurrent(machine)
+      || this.reservations.get(id) !== lease || ![report.lock, ...(report.sharedLocks ?? [])].some(
+        lock => lock.state === 'busy' && lock.jobId === jobId && !lock.orphaned)) {
+      throw new FleetError('machineBusy', `Can't confirm job ${jobId} is running on ${machine.id}. Nothing was stopped.`);
+    }
+    const reply = await runControl(transportFor(machine), machine, 'cancel', jobId);
+    if (reply.result !== 'cancel-requested' || reply.detail !== jobId) {
+      throw new FleetError('machineBusy', `Cancellation of ${jobId} on ${machine.id} wasn't confirmed.`);
     }
   }
 

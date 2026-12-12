@@ -3,13 +3,15 @@
 // lifecycle, abandonment sweep and receipt index are the real ones.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdirSync, rmSync, writeFileSync, promises as fs } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { registerProject } from '../src/registry.ts';
 import { recordRun } from '../src/service/catalog.ts';
-import type { RunRequest, RunResult } from '../src/run/runJob.ts';
+import { runProfile, type RunRequest, type RunResult } from '../src/run/runJob.ts';
+import { testMachine } from './helpers/fixtures.ts';
+import type { RemoteExit, RemoteProcess } from '../src/transport/transport.ts';
 import { report, startServiceFixture, writeRun, type ServiceFixture } from './helpers/serviceFixture.ts';
 
 test('a slow history receipt leaves health, state and operation requests responsive', { timeout: 5_000 }, async (context) => {
@@ -43,13 +45,13 @@ test('a slow history receipt leaves health, state and operation requests respons
   }
 });
 
-function registerExample(f: ServiceFixture): void {
+function registerExample(f: ServiceFixture, argv = ['npm', 'test']): void {
   const source = join(f.root, 'example'); mkdirSync(source, { recursive: true });
   writeFileSync(join(source, 'package.json'), '{}\n');
   writeFileSync(join(source, 'fleet.json'), JSON.stringify({ schemaVersion: 1, id: 'example', description: 'Example project', sync: { include: ['package.json', 'fleet.json'] },
     profiles: {
-      test: { description: 'Run tests', kind: 'test', argv: ['npm', 'test'], timeoutMinutes: 5, env: { API_SECRET: 'hidden-value' },
-        requires: { tools: ['node'] }, success: { minTestCount: { pattern: 'tests (\\d+)', min: 1 } } },
+      test: { description: 'Run tests', kind: 'test', argv, timeoutMinutes: 5, env: { API_SECRET: 'hidden-value' },
+        requires: { tools: [argv[0] === 'bash' ? 'bash' : 'node'] }, success: { minTestCount: { pattern: 'tests (\\d+)', min: 1 } } },
       device: { description: 'Physical device check', kind: 'test', argv: ['true'], timeoutMinutes: 1, blocked: 'Needs the attached device' },
     },
     localOnly: [{ command: 'npm run device', reason: 'Uses the attached hardware' }] }));
@@ -82,6 +84,89 @@ function controllableExecution(storeFor: (request: RunRequest) => string) {
   });
   return { execute, finish: (index: number) => finishers[index]?.() };
 }
+
+test('two API cancels while preparing source prevent supervisor startup and release the claim', async () => {
+  let resume = () => {};
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  let starts = 0;
+  const f = await startServiceFixture({ execute: async request => {
+    await gate;
+    return runProfile({ ...request, machine: testMachine(), preflightReport: report('fp-mini', { tools: new Map([['node', true]]) }),
+      transport: { description: 'no session expected', isConnectionFailure: () => false,
+        start() { starts++; throw new Error('Unexpected supervisor'); } } });
+  } });
+  try {
+    registerExample(f); await addWorker(f);
+    const response = await f.call('POST', '/v1/projects/example/run', { profile: 'test', machine: 'mini' });
+    const id = String(response.body['operationId']);
+    await until(async () => f.executed.length === 1);
+    for (let i = 0; i < 2; i++) assert.equal((await f.call('POST', `/v1/operations/${id}/cancel`)).status, 200);
+    resume();
+    const read = async () => (await f.call('GET', `/v1/operations/${id}`)).body;
+    await until(async () => (await read())['status'] === 'complete');
+    assert.equal(starts, 0);
+    assert.equal((await read())['outcome'], 'cancelled');
+    assert.deepEqual((await read())['jobIds'], []);
+    assert.equal(f.coordinator.reservationById(id), undefined);
+  } finally { resume(); await f.close(); }
+});
+
+test('cancel after a lost stream checks identity and reaches only the original shared job', { timeout: 30000 }, async () => {
+  let worker: RemoteProcess | undefined;
+  let disconnect = () => {};
+  const f = await startServiceFixture({ execute: request => {
+    const machine = { ...request.machine, limits: { ...testMachine().limits, maxConcurrentJobs: 2 } };
+    return runProfile({ ...request, machine, preflightReport: report('fp-mini', { tools: new Map([['bash', true]]) }),
+      transport: { description: 'lost stream', isConnectionFailure: () => true, start(command) {
+        const child = request.transport.start(command);
+        if (!command.includes('fleet-runner-supervisor')) return child;
+        worker = child;
+        const lost = new Promise<RemoteExit>(resolve => {
+          disconnect = () => {
+            child.stdin.end(); child.stdout.destroy(); child.stderr.destroy();
+            resolve({ code: 255, signal: null });
+          };
+        });
+        return { ...child, exited: Promise.race([child.exited, lost]) };
+      } } });
+  } });
+  try {
+    registerExample(f, ['bash', '-c', 'echo LINK_READY; sleep 12; echo tests 1']); await addWorker(f);
+    const response = await f.call('POST', '/v1/projects/example/run', { profile: 'test', machine: 'mini', detached: true });
+    const id = String(response.body['operationId']);
+    const read = async () => (await f.call('GET', `/v1/operations/${id}`)).body;
+    const cancel = () => f.call('POST', `/v1/operations/${id}/cancel`);
+    assert.equal(response.status, 202, response.text);
+    await until(async () => {
+      const current = await read();
+      assert.notEqual(current['status'], 'complete', String(current['output']));
+      return String(current['output']).includes('LINK_READY');
+    });
+    const jobId = f.executed[0]?.jobId;
+    assert.ok(jobId && worker);
+    const root = join(f.root, String(f.executed[0]?.machine.remoteRoot).replace(/^~\//, ''));
+    const directory = join(root, 'jobs', jobId);
+    const sharedLocks = ['neighbour', jobId].map(jobId => ({ state: 'busy' as const, jobId, label: 'example/test', orphaned: false }));
+    f.reports.set('Mac-Mini', report('wrong-worker', { admissionFree: false, sharedLocks }));
+    disconnect();
+    await until(async () => (await read())['status'] === 'complete');
+    assert.equal((await read())['outcome'], 'error');
+    assert.equal(f.coordinator.reservationById(id)?.state, 'unverified');
+    assert.equal((await cancel()).status, 409);
+    assert.equal((await read())['cancelRequested'], false);
+    assert.equal(existsSync(join(directory, 'cancel-requested')), false);
+    f.reports.set('Mac-Mini', report('fp-mini', { admissionFree: false, sharedLocks: sharedLocks.slice(0, 1) }));
+    assert.equal((await cancel()).status, 409);
+    f.reports.set('Mac-Mini', report('fp-mini', { admissionFree: false, sharedLocks }));
+    for (const reply of await Promise.all([cancel(), cancel()])) assert.equal(reply.body['cancellationRequested'], true, reply.text);
+    assert.equal((await read())['cancelRequested'], true);
+    await worker.exited;
+    assert.match(readFileSync(join(directory, 'result'), 'utf8'), /reason=cancelled/);
+    assert.equal(existsSync(join(root, 'locks/shared', jobId)), false);
+    assert.equal((await read())['outcome'], 'error');
+    assert.equal(f.executed.length, 1);
+  } finally { disconnect(); await worker?.exited; await f.close(); }
+});
 
 test('API cancellation is idempotent; an explicit force disconnect signals only once more', async () => {
   const counts: number[] = [];
@@ -197,6 +282,7 @@ test('a detached profile run outlives its client; an ordinary one is cancelled; 
     await until(async () => (await f.call('GET', `/v1/operations/${detachedId}?observe=1`)).body['status'] === 'complete');
     const finished = await f.call('GET', `/v1/operations/${detachedId}?observe=1`);
     assert.equal(finished.body['exitCode'], 0, finished.text);
+    assert.equal((await f.call('POST', `/v1/operations/${detachedId}/cancel`)).status, 409);
     assert.deepEqual(finished.body['jobIds'], ['20261101-120002-example-test-000002']);
     assert.deepEqual((await f.call('GET', '/v1/state')).body['reservations'], [], 'both runs released their ownership');
   } finally { await f.close(); }

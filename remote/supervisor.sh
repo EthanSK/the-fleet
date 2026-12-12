@@ -263,10 +263,13 @@ fr_wait_for_ack() {
 }
 
 fr_send_artifacts() {
-  fr_capture_artifacts "$JOB_DIR" stream
-  _capture_status=$?
-  if [ "$_capture_status" = 73 ]; then CAPTURE_FAILED=1; return 0; fi
-  [ "$_capture_status" = 0 ] || return 0
+  # Internal tar and metadata writes can fail with ordinary exit codes too.
+  # Keep the only copy until guarded capture succeeds. Found and fixed by GPT-6.3 Astra.
+  if ! fr_capture_artifacts "$JOB_DIR" stream; then
+    CAPTURE_FAILED=1
+    fr_proto 'NOTE artifact capture failed; source and lock retained'
+    return 0
+  fi
   [ -f "$JOB_DIR/artifacts.pending" ] || return 0
   while IFS= read -r _line; do
     case "$_line" in \\*) continue ;; esac
@@ -470,6 +473,20 @@ with open(sys.argv[1], "ab", buffering=0) as saved:
                 connected = False
 ' "$1"
 }
+# A cancel can arrive during upload verification. EOF alone still leaves
+# verified work running. Found and fixed by GPT-6.3 Astra. — GPT-6.3 Astra
+fr_check_cancel() {
+  while fr_ctl_next; do
+    case "$CTL_LINE" in
+      CANCEL|ABORT) REASON=cancelled ;;
+      EOF) HAS_CLIENT_CONTROL=0 ;;
+    esac
+  done
+  [ -e "$JOB_DIR/cancel-requested" ] && REASON=cancelled
+  [ -n "$SIGNALLED" ] && REASON=cancelled
+}
+fr_check_cancel
+[ "$REASON" = completed ] || fr_finish
 mkfifo "$JOB_DIR/stdout.fifo" "$JOB_DIR/stderr.fifo"
 : > "$JOB_DIR/stdout.log"
 : > "$JOB_DIR/stderr.log"
@@ -495,14 +512,7 @@ _resource_tick=0
 while kill -0 "$JOB_PGID" 2>/dev/null; do
   if [ "$((_resource_tick % 10))" = 0 ]; then fr_sample_resources; fi
   _resource_tick=$((_resource_tick + 1))
-  while fr_ctl_next; do
-    case "$CTL_LINE" in
-      CANCEL|ABORT) REASON=cancelled ;;
-      EOF) HAS_CLIENT_CONTROL=0 ;;
-    esac
-  done
-  [ -e "$JOB_DIR/cancel-requested" ] && REASON=cancelled
-  [ -n "$SIGNALLED" ] && REASON=cancelled
+  fr_check_cancel
   [ "$(date +%s)" -ge "$_deadline" ] && REASON=timeout
   [ "$REASON" = completed ] || break
   sleep 0.5

@@ -116,10 +116,10 @@ struct WorkerDetailView: View {
                         Text(FleetFormat.duration(store.now.timeIntervalSince(started))).font(.data(13))
                     }
                 }
-                if job.orphaned {
+                if job.orphaned, let command = job.cancelCommand(machineID: worker.id) {
                     NoticeLine(text: "Its supervisor stopped, but the job's processes are still running. Stop them from Terminal after checking the ship:")
-                    CommandBlock(command: "the-fleet cancel --machine \(worker.id)")
-                } else if let operationID = job.operationID {
+                    CommandBlock(command: command)
+                } else if !job.orphaned, let operationID = job.operationID {
                     HStack(spacing: 10) {
                         NavigationLink(value: FleetRoute.operation(operationID)) { Text("Output") }
                         Button(role: .destructive) { confirmingCancel = true } label: { Text("Cancel run…") }
@@ -140,10 +140,12 @@ struct WorkerDetailView: View {
                     } message: {
                         Text("\(worker.id) stops the job and cleans up. Its receipt records the cancellation.")
                     }
-                } else {
-                    Text("This job wasn't started through this service, so it can only be cancelled from Terminal:")
+                } else if let command = job.cancelCommand(machineID: worker.id) {
+                    Text("Cancel from Terminal")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    CommandBlock(command: "the-fleet cancel --machine \(worker.id)")
+                    CommandBlock(command: command)
+                } else {
+                    CommandBlock(command: "the-fleet status --machine \(worker.id)")
                 }
             }
         }

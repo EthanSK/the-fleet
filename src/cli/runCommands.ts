@@ -16,14 +16,15 @@ import { defaultMachineNames, orderedMachines, runOnOrderedMachines } from '../r
 import { reportDiskSpaceProblem } from '../run/diskSpace.ts';
 
 export async function recoverCommand(context: CliContext, argv: readonly string[]): Promise<number> {
-  const args = parseArgs(argv, { values: ['machine'] });
-  const [jobId = ''] = expectPositionals(args, ['job-id'], 'fleet-runner recover <job-id> [--machine <name>]');
+  const args = parseArgs(argv, { flags: ['allow-partial'], values: ['machine'] });
+  const [jobId = ''] = expectPositionals(args, ['job-id'], 'fleet-runner recover <job-id> [--machine <name>] [--allow-partial]');
   const machine = selectMachine(loadMachines(context.paths), single(args, 'machine'), undefined);
   if (context.isManagedRunActive?.(machine, jobId)) {
     throw new FleetError('machineBusy', `${jobId} is still in progress on ${machine.id}. Wait for Fleet to finish collecting its result.`);
   }
   try {
-    const path = await recoverArtifacts(context.paths, context.transportFor(machine), machine, jobId, (line) => status(context, line));
+    const path = await recoverArtifacts(context.paths, context.transportFor(machine), machine, jobId, (line) => status(context, line),
+      { allowPartial: args.flags.has('allow-partial') });
     print(context, `Recovered verified artifacts: ${path}`);
   } catch (error) {
     if (!(error instanceof NoRetainedArchiveError)) throw error;
