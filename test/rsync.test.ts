@@ -352,7 +352,11 @@ test('cancellation during a rate-limited rsync stops receiver before cleanup', {
     assert.deepEqual(readdirSync(sourceStageRoot(fixture.env.paths)), []);
     assert.equal(existsSync(join(fixture.env.remoteRoot, 'jobs', run.receipt.jobId, 'src')), false);
     fixture.transport.extraArguments.length = 0;
-    const retry = await runProfile(fixture.request);
+    // Reusing a cancelled operation must not start more work. The coordinator
+    // gives an explicit retry its own cancellation signal.
+    await assert.rejects(runProfile(fixture.request), /Cancelled before admission/);
+    const retry = await runProfile({ ...fixture.request, interrupts: new Interrupts() });
+    assert.notEqual(retry.receipt.jobId, run.receipt.jobId);
     assert.equal(retry.receipt.outcome, 'passed', JSON.stringify(retry.receipt));
     assert.equal(existsSync(join(fixture.tree, 'large.dat')), true);
   } finally { fixture.env.cleanup(); }
