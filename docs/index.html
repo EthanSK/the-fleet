@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Fleet — Run builds and tests on your other computers</title>
+  <meta name="description" content="Use the Macs and Linux machines you already own for builds and tests. The Fleet finds an available computer, runs the job and brings the results back.">
+  <meta name="theme-color" content="#061c24">
+  <link rel="canonical" href="https://ethansk.github.io/the-fleet/">
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="The Fleet">
+  <meta property="og:url" content="https://ethansk.github.io/the-fleet/">
+  <meta property="og:title" content="The Fleet — Your computers, one fleet.">
+  <meta property="og:description" content="Run builds and tests on your other Macs and Linux machines, straight from your terminal, Mac app or coding agent.">
+  <meta property="og:image" content="https://ethansk.github.io/the-fleet/social.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The Fleet. A gold and black pirate ship sailing under a full moon.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="The Fleet — Your computers, one fleet.">
+  <meta name="twitter:description" content="Run builds and tests on your other Macs and Linux machines, straight from your terminal, Mac app or coding agent.">
+  <meta name="twitter:image" content="https://ethansk.github.io/the-fleet/social.jpg">
+  <meta name="twitter:image:alt" content="The Fleet. A gold and black pirate ship sailing under a full moon.">
+  <link rel="stylesheet" href="fleet.css">
+  <noscript><style>.choices, .chart-intro > p { display: none; } .ships { margin-top: 2rem; }</style></noscript>
+  <script defer src="fleet.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <nav class="wrap" aria-label="Main">
+      <a class="brand" href="./"><img alt="" src="icon.png" width="50" height="50">The Fleet</a>
+      <a class="example-link" href="#example">How it works</a>
+      <a href="#setup">Setup</a>
+      <a class="source" href="https://github.com/EthanSK/the-fleet">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <img class="flagship" src="flagship.webp" alt="" width="2172" height="724" fetchpriority="high">
+      <div class="wrap">
+        <div class="hero-copy">
+          <h1 id="title">Your computers,<br><em>one fleet.</em></h1>
+          <p>Run builds and tests on your other Macs and Linux machines. The Fleet finds a free ship, runs the job and brings the results back.</p>
+          <div class="actions">
+            <a class="primary" href="https://github.com/EthanSK/the-fleet/releases/latest/download/The-Fleet-macOS-universal.zip">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>
+              </svg>
+              Download for Mac
+            </a>
+            <a class="guide" href="#setup">Setup guide <span aria-hidden="true">↓</span></a>
+          </div>
+          <p class="requirements">macOS 14+ · Apple silicon and Intel<span class="divider"> · </span><a href="#command">Requires the CLI</a></p>
+        </div>
+      </div>
+    </section>
+    <section class="chart" id="example" aria-labelledby="example-title">
+      <div class="wrap">
+        <div class="bearing" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="58" height="58" fill="none" stroke="currentColor">
+            <circle cx="32" cy="32" r="22"/><circle cx="32" cy="32" r="19"/>
+            <path d="M16 16 32 26 48 16 38 32 48 48 32 38 16 48 26 32Z"/>
+            <path fill="#0a252d" d="M32 1 38 26 63 32 38 38 32 63 26 38 1 32 26 26Z"/>
+            <path fill="currentColor" d="M32 1 38 26 32 32ZM63 32 38 38 32 32ZM32 63 26 38 32 32ZM1 32 26 26 32 32Z"/>
+          </svg>
+        </div>
+        <div class="chart-intro">
+          <div>
+            <p class="label">Interactive example</p>
+            <h2 id="example-title">Which ship gets the job?</h2>
+          </div>
+          <p>Each computer is a ship. Pick a sample job to see how The Fleet chooses between them.</p>
+        </div>
+        <div class="choices" role="group" aria-label="Sample job">
+          <button type="button" aria-pressed="true" data-pick="swift">Build a Mac app</button>
+          <button type="button" aria-pressed="false" data-pick="tern">Test on Linux</button>
+          <button type="button" aria-pressed="false" data-pick="either">Test on either</button>
+        </div>
+        <ul class="ships">
+          <li>
+            <span class="portrait cutter" aria-hidden="true"></span>
+            <div><h3>Kestrel</h3><p>Mac mini</p><p class="busy">Busy</p></div>
+          </li>
+          <li id="swift" class="selected">
+            <span class="portrait galleon" aria-hidden="true"></span>
+            <div><h3>Swift</h3><p>MacBook Pro</p><p class="free">Available</p></div>
+          </li>
+          <li id="tern">
+            <span class="portrait frigate" aria-hidden="true"></span>
+            <div><h3>Tern</h3><p>Linux PC</p><p class="free">Available</p></div>
+          </li>
+        </ul>
+        <div class="reason" role="status">
+          <p data-job="swift"><strong>Swift gets the build.</strong> It has Xcode and the Mac mini is reserved for another job.</p>
+          <p data-job="tern" hidden><strong>Tern gets the tests.</strong> It’s the only ship running Linux.</p>
+          <p data-job="either" hidden><strong>Tern gets the tests.</strong> Both free ships have the tools. Tern has lower memory pressure.</p>
+        </div>
+        <noscript><p>The example shows a Mac build. Turn on JavaScript to try the other jobs.</p></noscript>
+        <p class="learn"><a href="https://github.com/EthanSK/the-fleet#shared-job-capacity">How reservations work <span aria-hidden="true">↗</span></a></p>
+      </div>
+    </section>
+    <section class="setup" id="setup" aria-labelledby="setup-title">
+      <div class="wrap">
+        <div class="setup-intro">
+          <p class="label">Getting started</p>
+          <h2 id="setup-title">Set up your fleet</h2>
+          <p>Start on the computer you work from. Your terminal, the Mac app and your coding agents all share one list of ships and jobs.</p>
+          <p><a href="https://github.com/EthanSK/the-fleet#install-and-pair-ships">Full setup instructions <span aria-hidden="true">↗</span></a></p>
+        </div>
+        <div class="steps">
+          <details id="command" open>
+            <summary>Install the command line tool</summary>
+            <p>You’ll need Git, Node.js 22.18 or later, npm, Python 3 and SSH. Run these commands in Terminal.</p>
+            <pre><code>git clone https://github.com/EthanSK/the-fleet.git
+cd the-fleet
+npm ci
+npm link
+the-fleet --version</code></pre>
+            <p>On a Mac, unzip the <a href="https://github.com/EthanSK/the-fleet/releases/latest/download/The-Fleet-macOS-universal.zip">Mac app</a> and move it to Applications. You can also use the command line on its own.</p>
+          </details>
+          <details id="pair">
+            <summary>Pair your first ship</summary>
+            <p>Enable SSH on the other computer. It needs Bash, Python 3, tar and the tools your job uses. You don’t need to install The Fleet app there.</p>
+            <p>Install <a href="https://ethansk.github.io/agent-bridge/">Agent Bridge</a>, then pair the computer. In this example the pairing is called <code>MyWorker</code> and the ship is called <code>swift</code>. Replace those names with yours.</p>
+            <pre><code>agent-bridge pair
+the-fleet machine add swift --bridge-target MyWorker --default
+the-fleet state --fresh
+the-fleet doctor --machine swift</code></pre>
+            <p>On different networks? See the <a href="https://github.com/EthanSK/the-fleet#install-and-pair-ships">Tailscale instructions</a>.</p>
+          </details>
+          <details id="run">
+            <summary>Send a job</summary>
+            <p>Save the <a href="https://github.com/EthanSK/the-fleet#a-request-each-time-or-optional-saved-profiles">example request</a> as <code>request.json</code>. Set the source folder, files and test command for your project.</p>
+            <pre><code>the-fleet submit request.json</code></pre>
+            <p>The Fleet sends the selected files over SSH. You get the logs, a receipt and any outputs you asked it to return. Save a profile for jobs you run regularly.</p>
+            <p>Using an agent? Connect it through the <a href="https://github.com/EthanSK/the-fleet#agent-bridge-extension">Agent Bridge extension</a>.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <nav class="wrap" aria-label="More links">
+      <a class="brand" href="./"><img src="icon.png" width="42" height="42" alt="">The Fleet</a>
+      <a href="https://github.com/EthanSK/the-fleet">GitHub</a>
+      <a href="https://github.com/EthanSK/the-fleet/releases">Releases</a>
+      <a href="https://github.com/EthanSK/the-fleet/blob/main/LICENSE">No-Sale license</a>
+      <a href="https://ethansk.github.io/ethan-setup/">Ethan’s setup <span aria-hidden="true">↗</span></a>
+    </nav>
+  </footer>
+</body>
+</html>

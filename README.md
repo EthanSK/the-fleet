@@ -2,10 +2,14 @@
 
 <img src="desktop/Resources/FleetShips.png" width="144" alt="The Fleet ship icon">
 
-One shared point of contact for your ships: the remote computers that run your
-jobs. Apps and agents ask The Fleet which ship is available, see current load
-and work, and reserve capacity.
-They can then submit a managed job or use their own SSH connection.
+[Website](https://ethansk.github.io/the-fleet/) · [Try the example](https://ethansk.github.io/the-fleet/#example) · [Setup](https://ethansk.github.io/the-fleet/#setup) · [Ethan’s setup](https://ethansk.github.io/ethan-setup/)
+
+Run builds and tests on your other Macs and Linux machines. Each computer is a
+**ship**. The Fleet checks which ships have the tools and capacity for a job,
+sends the selected files over SSH and brings the results back.
+
+The Mac app, command line and coding agents share one view of running jobs
+and reservations. You can also reserve a ship and use your own SSH connection.
 
 Ships are called `workers` in existing protocol fields and `Worker*` model types;
 those identifiers, command options and saved machine IDs remain compatible.
@@ -796,6 +800,15 @@ singleton startup. Qualify lifecycle changes on a real ship too. Test fixtures
 do not establish physical hardware or live desktop acceptance.
 
 First-party code uses No-Sale Terms 1.0; see LICENSE and LICENSING.md. Source and the macOS download are published in this repository and its Releases.
+
+### Website
+
+GitHub Pages serves [the website](https://ethansk.github.io/the-fleet/) from
+`main` → `/docs`. Preview with `python3 -m http.server --bind 127.0.0.1 --directory docs`.
+Run `tools/site-assets.sh` on macOS to regenerate the web images and social
+preview from the desktop artwork. It uses cwebp, ImageMagick and Chrome
+(override the executable with `CHROME`). The ship selection example runs in
+the browser with fictional data and never connects to a coordinator.
 
 ## Moving an existing state folder
 
