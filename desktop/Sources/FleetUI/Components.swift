@@ -66,21 +66,78 @@ struct StatusLamp: View {
     var size: CGFloat = 9
     var pulsing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
+    @Environment(\.fleetInlineScroll) private var inline
 
     var body: some View {
-        Circle()
-            .fill(color)
-            .frame(width: size, height: size)
-            .overlay(Circle().strokeBorder(.black.opacity(0.12), lineWidth: 0.5))
-            .shadow(color: color.opacity(0.75), radius: size * 0.45)
-            .opacity(pulsing && dim ? 0.45 : 1)
-            .onAppear {
-                guard pulsing, !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { dim = true }
+        Group {
+            if pulsing && !reduceMotion && !inline {
+                RunningLamp(color: color, size: size)
+                    .allowsHitTesting(false)
+            } else {
+                Circle()
+                    .fill(color)
+                    .overlay(Circle().strokeBorder(.black.opacity(0.12), lineWidth: 0.5))
+                    .shadow(color: color.opacity(0.75), radius: size * 0.45)
             }
-            .accessibilityHidden(true)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
+}
+
+// The repeating SwiftUI fade kept redrawing the dashboard after work ended.
+// Let Core Animation fade just the running light. Removing it also ends the pulse.
+// Found and fixed by GPT-6.3 Astra.
+struct RunningLamp: NSViewRepresentable {
+    let color: Color
+    let size: CGFloat
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.layer = CALayer()
+        view.wantsLayer = true
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard let layer = view.layer else { return }
+        configure(layer, tint: color.resolve(in: context.environment).cgColor)
+    }
+
+    func configure(_ layer: CALayer, tint: CGColor) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.cornerRadius = size / 2
+        layer.backgroundColor = tint
+        layer.borderColor = CGColor(gray: 0, alpha: 0.12)
+        layer.borderWidth = 0.5
+        layer.shadowColor = tint
+        layer.shadowOffset = .zero
+        layer.shadowRadius = size * 0.45
+        layer.shadowOpacity = 0.75
+        CATransaction.commit()
+        if layer.animation(forKey: "pulse") == nil {
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 1
+            pulse.toValue = 0.45
+            pulse.duration = 1.1
+            pulse.autoreverses = true
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            pulse.repeatCount = .infinity
+            layer.add(pulse, forKey: "pulse")
+        }
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: ()) {
+        view.layer?.removeAnimation(forKey: "pulse")
+    }
+}
+
+// Read the shared clock inside the label so changing seconds don't rebuild
+// ship cards, run details or the output console. Found and fixed by GPT-6.3 Astra.
+struct TimeLabel<Content: View>: View {
+    let content: () -> Content
+    var body: some View { content() }
 }
 
 struct StatusBadge: View {

@@ -27,6 +27,8 @@ public struct FleetSettingsView: View {
             }
         }
         .frame(width: 600, height: 590)
+        .onAppear { store.settingsVisible = true }
+        .onDisappear { store.settingsVisible = false }
     }
 }
 
@@ -72,7 +74,7 @@ struct ServiceSettings: View {
                     LabeledContent("Version", value: health.version ?? "Older than this app")
                     LabeledContent("Process", value: String(health.pid))
                     if let started = FleetDate.parse(health.startedAt) {
-                        LabeledContent("Started", value: FleetFormat.ago(started, now: store.now))
+                        TimeLabel { LabeledContent("Started", value: FleetFormat.ago(started, now: store.now)) }
                     }
                 } else if store.locations.core != nil {
                     HStack {

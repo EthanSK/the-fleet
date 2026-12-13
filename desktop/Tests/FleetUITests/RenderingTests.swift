@@ -50,6 +50,22 @@ final class RenderingTests: XCTestCase {
         return store
     }
 
+    func testRunningLampUsesOneOpacityAnimationAndStopsOnRemoval() throws {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 9, height: 9))
+        view.layer = CALayer()
+        view.wantsLayer = true
+        let layer = try XCTUnwrap(view.layer)
+        let lamp = RunningLamp(color: .blue, size: 9)
+        for _ in 0..<3 { lamp.configure(layer, tint: NSColor.blue.cgColor) }
+        XCTAssertEqual(layer.animationKeys(), ["pulse"])
+        let pulse = try XCTUnwrap(layer.animation(forKey: "pulse") as? CABasicAnimation)
+        XCTAssertEqual(pulse.keyPath, "opacity")
+        XCTAssertTrue(pulse.autoreverses)
+        XCTAssertEqual(pulse.duration, 1.1)
+        RunningLamp.dismantleNSView(view, coordinator: ())
+        XCTAssertNil(layer.animation(forKey: "pulse"))
+    }
+
     func testEveryWorkerConditionRendersOnItsFaceplate() throws {
         let health = WorkerHealth(os: "Darwin", host: "desk-host", model: "Mac16,10", cpuBrand: "Apple M4", osVersion: "26.1", diskFreeBytes: 3e9,
                                   memTotalBytes: 17_179_869_184, memAvailableBytes: 2e9, memPressureLevel: 4, cpuCount: 10, loadAverage: [12.6, 8, 4])
@@ -60,11 +76,11 @@ final class RenderingTests: XCTestCase {
             let job = condition == .running ? CurrentJob(label: "example/test", jobID: "job", startedAt: Date().addingTimeInterval(-75), owner: "The Fleet app", operationID: "a", orphaned: false) : nil
             let worker = WorkerItem(id: "desk", settings: nil, observation: observation, status: WorkerStatus(condition: condition, detail: "Detail for \(condition.title)", job: job, reservation: nil),
                                     kind: .macMini, isDefault: condition == .available)
-            let card = DeviceCard(worker: worker, limits: limits, now: Date())
+            let card = DeviceCard(worker: worker, limits: limits, now: { Date() })
             _ = render(card, width: 320, scheme: .light)
             _ = render(card, width: 520, scheme: .dark)
             _ = render(DeviceCard(worker: WorkerItem(id: "desk", settings: nil, observation: nil, status: WorkerStatus(condition: condition, detail: nil, job: nil, reservation: nil),
-                                                    kind: .linux, isDefault: false), limits: nil, now: Date()), width: 300, scheme: .dark)
+                                                    kind: .linux, isDefault: false), limits: nil, now: { Date() }), width: 300, scheme: .dark)
         }
     }
 
@@ -105,7 +121,7 @@ final class RenderingTests: XCTestCase {
         let board = VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 16) {
                 ForEach(workers + [available]) { worker in
-                    DeviceCard(worker: worker, limits: worker.settings?.limits, now: Date(timeIntervalSince1970: 1_793_570_996)).frame(width: 340)
+                    DeviceCard(worker: worker, limits: worker.settings?.limits, now: { Date(timeIntervalSince1970: 1_793_570_996) }).frame(width: 340)
                 }
             }
             VStack(spacing: 6) {

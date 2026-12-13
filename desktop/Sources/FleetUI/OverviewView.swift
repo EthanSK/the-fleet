@@ -75,7 +75,7 @@ struct OverviewView: View {
                 if running > 0 { Text("\(running) running") }
                 if running > 0, store.stateObservedAt != nil { Text("·") }
                 if let observed = store.stateObservedAt {
-                    Text("Checked \(FleetFormat.ago(observed, now: store.now))")
+                    TimeLabel { Text("Checked \(FleetFormat.ago(observed, now: store.now))") }
                 } else if !workers.isEmpty {
                     Text("Checking ships…")
                 }
@@ -96,7 +96,7 @@ struct DeviceCardButton: View {
         Button {
             store.open(.worker(worker.id))
         } label: {
-            DeviceCard(worker: worker, limits: worker.settings?.limits, now: store.now, hovering: hovering)
+            DeviceCard(worker: worker, limits: worker.settings?.limits, now: { store.now }, hovering: hovering)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -113,7 +113,7 @@ struct DeviceCardButton: View {
 struct DeviceCard: View {
     let worker: WorkerItem
     let limits: WorkerLimits?
-    let now: Date
+    let now: () -> Date
     var hovering = false
 
     var body: some View {
@@ -149,7 +149,7 @@ struct DeviceCard: View {
 
             HStack(spacing: 8) {
                 if let observed = worker.observedAt {
-                    Text("Checked \(FleetFormat.ago(observed, now: now))")
+                    TimeLabel { Text("Checked \(FleetFormat.ago(observed, now: now()))") }
                 }
                 Spacer()
                 if let warnings = worker.observation?.warnings, !warnings.isEmpty {
@@ -245,7 +245,7 @@ struct MetricsBlock: View {
 /// What the worker is doing now, or why it isn't taking work.
 struct StatusLine: View {
     let worker: WorkerItem
-    let now: Date
+    let now: () -> Date
 
     var body: some View {
         let status = worker.status
@@ -255,7 +255,7 @@ struct StatusLine: View {
                 Image(systemName: "play.fill").font(.system(size: 9)).foregroundStyle(FleetPalette.taxiway)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(status.job?.label ?? "Job").font(.data(12, weight: .semibold)).lineLimit(1)
-                    Text(jobDetail(status)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    TimeLabel { Text(jobDetail(status)) }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             case .available:
                 Text("Ready for work").font(.callout).foregroundStyle(.secondary)
@@ -275,7 +275,7 @@ struct StatusLine: View {
     private func jobDetail(_ status: WorkerStatus) -> String {
         var parts: [String] = []
         if let owner = status.job?.owner { parts.append(owner) }
-        if let started = status.job?.startedAt { parts.append(FleetFormat.duration(now.timeIntervalSince(started))) }
+        if let started = status.job?.startedAt { parts.append(FleetFormat.duration(now().timeIntervalSince(started))) }
         if let detail = status.detail { parts.append(detail) }
         return parts.isEmpty ? "Running" : parts.joined(separator: " · ")
     }

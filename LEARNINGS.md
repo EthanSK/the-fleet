@@ -185,3 +185,14 @@ A whole-ship external reservation can report zero free capacity while consuming 
 
 - Remember a cancellation even before a session exists. Check again after asynchronous preparation, then use the existing never-started proof to release just that claim. After a disconnect a completed operation can still own a running job. Verify the physical ship, current claim and exact busy lock before reusing job-specific cancellation. Duplicate requests share the result. Never rewrite the interrupted receipt.
 - A directory of 2,100 one-byte files exceeded a 1 MiB limit plus 1 MiB metadata. Internal tar failure returned an ordinary error, so retaining only a special exit code erased the source. Keep source and ownership on every failed capture. Distinguish this from a captured archive missing one declaration. Accept that partial return only explicitly, after checking all file hashes and saving local evidence.
+
+## 2026-12-13 — Check dashboard drawing after a job ends
+
+A repeating SwiftUI opacity animation kept the Overview redrawing after a
+running ship became available. Changing only the lamp in the same hosted
+Overview isolated the cost. Animate opacity on the running lamp's own layer,
+remove the animation on teardown and leave static indicators in Reduce Motion.
+Keep the shared clock at the time labels so elapsed seconds don't rebuild the
+rest of the screen. When checking this, cover running → finished in the same
+window, then compare app and coordinator CPU time separately. A fresh launch
+with an empty queue can miss the bug. Found and fixed by GPT-6.3 Astra.

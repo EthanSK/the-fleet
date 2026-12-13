@@ -170,8 +170,9 @@ public final class FleetStore {
     public private(set) var operations: [OperationSummary] = []
     public private(set) var runs: RunList?
     public private(set) var runsError: String?
-    /// Advances every second for elapsed times and freshness.
+    /// Only relative times need the second clock. Finished dates change at midnight. — GPT-6.3 Astra
     public private(set) var now = Date()
+    private(set) var today = Calendar.current.startOfDay(for: Date())
 
     // Navigation
     public var selection: SidebarItem? = .overview
@@ -183,7 +184,22 @@ public final class FleetStore {
     public var notice: FleetNotice?
 
     // Visibility drives polling cadence.
-    public var windowVisible = true
+    @ObservationIgnored private var visibleWindows: Set<UUID> = []
+    public private(set) var windowVisible = true
+    var settingsVisible = false {
+        didSet { if settingsVisible && !oldValue { updateClock(Date()) } }
+    }
+
+    // Closing a second dashboard must not pause the first. Found and fixed by GPT-6.3 Astra.
+    func setWindow(_ id: UUID, visible: Bool) {
+        if visible { visibleWindows.insert(id) } else { visibleWindows.remove(id) }
+        let anyVisible = !visibleWindows.isEmpty
+        if windowVisible != anyVisible {
+            windowVisible = anyVisible
+            if anyVisible { updateClock(Date()) }
+        }
+    }
+
     public var appActive = true
     public var workVisible = false
     public var pairingsWanted = false {
@@ -274,16 +290,23 @@ public final class FleetStore {
         }
     }
 
-    func tick() {
-        now = Date()
+    private func updateClock(_ date: Date) {
+        now = date
+        let day = Calendar.current.startOfDay(for: date)
+        if today != day { today = day }
+    }
+
+    func tick(at date: Date = Date()) {
+        if windowVisible || settingsVisible { updateClock(date) }
+        let running = operations.contains { $0.isWork && $0.isRunning }
         for feed in Feed.allCases {
             guard !inFlight.contains(feed),
                   let interval = Self.pollInterval(feed, activity: activity, connected: connection.isConnected, healthFailures: healthFailures,
-                                                   hasRunningWork: !runningWork.isEmpty, workVisible: workVisible, pairingsWanted: pairingsWanted)
+                                                   hasRunningWork: running, workVisible: workVisible, pairingsWanted: pairingsWanted)
             else { continue }
-            if let last = lastFetched[feed], now.timeIntervalSince(last) < interval { continue }
+            if let last = lastFetched[feed], date.timeIntervalSince(last) < interval { continue }
             inFlight.insert(feed)
-            lastFetched[feed] = now
+            lastFetched[feed] = date
             let version = connectionVersion
             Task { [weak self] in
                 guard self?.connectionVersion == version else { return }
@@ -345,8 +368,9 @@ public final class FleetStore {
             }
             healthFailures = 0
             let previous = connection.health
-            connection = .connected(health)
-            serviceNeedsUpdate = health.version == nil
+            if previous != health { connection = .connected(health) }
+            let outdated = health.version == nil
+            if serviceNeedsUpdate != outdated { serviceNeedsUpdate = outdated }
             if previous?.pid != health.pid {
                 // A new or restarted service: load everything now.
                 lastFetched = [.health: Date()]
@@ -366,14 +390,15 @@ public final class FleetStore {
         let version = connectionVersion
         let result = try await client.state(fresh: fresh)
         guard version == connectionVersion else { return }
-        state = result
-        stateError = nil
+        if state != result { state = result }
+        if stateError != nil { stateError = nil }
     }
 
     func loadOperations() async throws {
         let version = connectionVersion
         let list = try await client.operations()
         guard version == connectionVersion else { return }
+        guard list != operations else { return }
         let wasRunning = Set(operations.filter(\.isRunning).map(\.id))
         operations = list
         if list.contains(where: { wasRunning.contains($0.id) && !$0.isRunning }) {
@@ -387,32 +412,32 @@ public final class FleetStore {
         let version = connectionVersion
         let result = try await client.configuration()
         guard version == connectionVersion else { return }
-        configuration = result
-        configurationError = nil
+        if configuration != result { configuration = result }
+        if configurationError != nil { configurationError = nil }
     }
 
     func loadProjects() async throws {
         let version = connectionVersion
         let result = try await client.projects()
         guard version == connectionVersion else { return }
-        projects = result
-        projectsError = nil
+        if projects != result { projects = result }
+        if projectsError != nil { projectsError = nil }
     }
 
     func loadRuns() async throws {
         let version = connectionVersion
         let result = try await client.runs(limit: 150)
         guard version == connectionVersion else { return }
-        runs = result
-        runsError = nil
+        if runs != result { runs = result }
+        if runsError != nil { runsError = nil }
     }
 
     func loadPairings() async throws {
         let version = connectionVersion
         let result = try await client.pairings()
         guard version == connectionVersion else { return }
-        pairings = result
-        pairingsError = nil
+        if pairings != result { pairings = result }
+        if pairingsError != nil { pairingsError = nil }
     }
 
     /// Checks every worker now and reloads everything else.
@@ -481,7 +506,10 @@ public final class FleetStore {
         let receipts = (runs?.runs ?? []).map(FinishedWork.run)
         // Work that ended before admission (for example no available worker) has no receipt.
         let receiptless = operations.filter { $0.isWork && !$0.isRunning && $0.jobIds.isEmpty }.map(FinishedWork.operation)
-        return (receipts + receiptless).sorted { ($0.finishedAt ?? .distantPast) > ($1.finishedAt ?? .distantPast) }
+        return (receipts + receiptless)
+            .map { (item: $0, date: $0.finishedAt ?? .distantPast) }
+            .sorted { $0.date > $1.date }
+            .map(\.item)
     }
 
     public var stateObservedAt: Date? { FleetDate.parse(state?.observedAt) }
@@ -652,7 +680,7 @@ public final class OperationFeed {
     public private(set) var earlierOutputOmitted = false
     @ObservationIgnored private var offset = 0
     @ObservationIgnored private var task: Task<Void, Never>?
-    static let characterLimit = 600_000
+    static let byteLimit = 600_000
 
     public init(id: String) { self.id = id }
 
@@ -676,18 +704,23 @@ public final class OperationFeed {
     func poll(_ client: any FleetAPI) async -> Bool {
         do {
             let output = try await client.operation(id: id, offset: offset)
-            latest = output
-            error = nil
+            // A socket read can outlive the screen. A cancelled reader must never
+            // append the same bytes as its replacement. Found and fixed by GPT-6.3 Astra.
+            guard !Task.isCancelled else { return false }
+            if latest != output { latest = output }
+            if error != nil { error = nil }
             if output.truncated { earlierOutputOmitted = true }
             append(output.output)
             offset = output.nextOffset
             return output.status == "running"
         } catch let failure as FleetAPIError {
+            guard !Task.isCancelled else { return false }
             if case .notFound = failure { missing = true; return false }
             // Keep trying through a brief outage; the output is still kept by the service.
             error = failure.errorDescription
             return true
         } catch {
+            guard !Task.isCancelled else { return false }
             self.error = error.localizedDescription
             return true
         }
@@ -695,10 +728,16 @@ public final class OperationFeed {
 
     func append(_ chunk: String) {
         guard !chunk.isEmpty else { return }
-        text += chunk
-        if text.utf8.count > Self.characterLimit {
-            text = String(text.suffix(Self.characterLimit * 3 / 4))
-            earlierOutputOmitted = true
+        guard text.utf8.count + chunk.utf8.count > Self.byteLimit else {
+            text += chunk
+            return
         }
+        // The previous suffix counted characters against a byte limit. Retain a
+        // valid UTF-8 tail and room for more output. Found and fixed by GPT-6.3 Astra.
+        let limit = Self.byteLimit * 3 / 4
+        let combined = chunk.utf8.count >= limit ? chunk : text + chunk
+        let tail = combined.utf8.suffix(limit).drop(while: { $0 & 0xC0 == 0x80 })
+        text = String(decoding: tail, as: UTF8.self)
+        earlierOutputOmitted = true
     }
 }

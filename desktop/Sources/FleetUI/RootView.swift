@@ -7,6 +7,7 @@ import FleetKit
 public struct FleetRootView: View {
     @Bindable var store: FleetStore
     @Environment(\.scenePhase) private var scenePhase
+    @State private var windowID = UUID()
 
     public init(store: FleetStore) {
         self.store = store
@@ -31,14 +32,14 @@ public struct FleetRootView: View {
             }
         }
         .onAppear {
-            store.windowVisible = true
+            store.setWindow(windowID, visible: scenePhase != .background)
             store.start()
         }
         // A closed window removes this view without a scene-phase change, so
         // polling would otherwise continue at the visible cadence.
-        .onDisappear { store.windowVisible = false }
-        .onChange(of: scenePhase, initial: true) { _, phase in
-            store.windowVisible = phase != .background
+        .onDisappear { store.setWindow(windowID, visible: false) }
+        .onChange(of: scenePhase) { _, phase in
+            store.setWindow(windowID, visible: phase != .background)
         }
     }
 

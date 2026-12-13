@@ -715,6 +715,11 @@ recent jobs, reservations and connection; adds ships from Agent Bridge
 pairings, edits their settings and removes them; and runs saved profiles, shows
 live and finished work with receipts and logs, and cancels coordinated runs.
 
+The running light pulses until the work ends. It stays steady with Reduce
+Motion enabled. The app pauses live output while the job view is in the
+background and resumes from its last position when you return. Only the
+on-screen log is shortened for large outputs. The saved logs are unchanged.
+
 It is only a client of the one local coordinator over its socket. It never runs
 jobs, stores ship settings or copies connection details. When nothing is
 listening it can start the service through the installed CLI's own kernel-locked

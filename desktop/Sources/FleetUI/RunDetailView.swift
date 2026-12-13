@@ -60,7 +60,7 @@ struct RunDetailView: View {
                     Text(run.summary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
                         if let machine = run.machineId { WorkerChip(id: machine, kind: store.worker(machine)?.kind ?? .mac) }
-                        if let finished = FleetDate.parse(run.finishedAt) { Text("Finished \(FleetFormat.moment(finished, now: store.now))") }
+                        if let finished = FleetDate.parse(run.finishedAt) { Text("Finished \(FleetFormat.moment(finished, now: store.today))") }
                         if let owner = run.owner { Text("by \(owner)") }
                         Spacer()
                         Button("Show in Finder") {

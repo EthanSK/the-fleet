@@ -87,8 +87,8 @@ struct OperationStrip: View {
         } trailing: {
             VStack(alignment: .trailing, spacing: 2) {
                 if let started {
-                    Text(FleetFormat.duration((ended ?? store.now).timeIntervalSince(started))).font(.data(12))
-                    Text(FleetFormat.moment(started, now: store.now)).font(.caption).foregroundStyle(.secondary)
+                    TimeLabel { Text(FleetFormat.duration((ended ?? store.now).timeIntervalSince(started))) }.font(.data(12))
+                    Text(FleetFormat.moment(started, now: store.today)).font(.caption).foregroundStyle(.secondary)
                 }
             }
             OutcomeBadge(outcome: outcome).frame(minWidth: 92, alignment: .trailing)
@@ -126,7 +126,7 @@ struct RunStrip: View {
             VStack(alignment: .trailing, spacing: 2) {
                 if let seconds = run.jobSeconds ?? run.totalSeconds { Text(FleetFormat.duration(seconds)).font(.data(12)) }
                 if let finished = FleetDate.parse(run.finishedAt) {
-                    Text(FleetFormat.moment(finished, now: store.now)).font(.caption).foregroundStyle(.secondary)
+                    Text(FleetFormat.moment(finished, now: store.today)).font(.caption).foregroundStyle(.secondary)
                 }
             }
             OutcomeBadge(outcome: run.outcome).frame(minWidth: 92, alignment: .trailing)
@@ -159,6 +159,7 @@ struct StripLayout<Leading: View, Trailing: View>: View {
 struct OperationDetailView: View {
     let store: FleetStore
     let operationID: String
+    @Environment(\.scenePhase) private var scenePhase
     @State private var feed: OperationFeed
     @State private var confirmingCancel = false
     @State private var cancelError: String?
@@ -190,7 +191,7 @@ struct OperationDetailView: View {
                     if let owner = feed.latest?.owner ?? summary?.owner { Text("by \(owner)") }
                     if let started = FleetDate.parse(feed.latest?.createdAt ?? summary?.createdAt) {
                         let ended = FleetDate.parse(feed.latest?.finishedAt ?? summary?.finishedAt)
-                        Text("Started \(FleetFormat.moment(started, now: store.now)) · \(FleetFormat.duration((ended ?? store.now).timeIntervalSince(started)))")
+                        TimeLabel { Text("Started \(FleetFormat.moment(started, now: store.today)) · \(FleetFormat.duration((ended ?? store.now).timeIntervalSince(started)))") }
                     }
                     Spacer()
                 }
@@ -239,7 +240,9 @@ struct OperationDetailView: View {
             }
         }
         .navigationTitle(label)
-        .onAppear { feed.start(client: store.client) }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .background { feed.stop() } else { feed.start(client: store.client) }
+        }
         .onDisappear { feed.stop() }
         .confirmationDialog("Cancel \(label)?", isPresented: $confirmingCancel) {
             Button("Cancel run", role: .destructive) {

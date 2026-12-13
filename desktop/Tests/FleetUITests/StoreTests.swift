@@ -2,6 +2,7 @@
 // merging, run start, removal, polling cadence, live output and settings edits.
 
 import XCTest
+import Observation
 @testable import FleetUI
 import FleetKit
 
@@ -175,6 +176,87 @@ final class StoreTests: XCTestCase {
         XCTAssertGreaterThan(Store.pollInterval(.state, activity: .inactive, connected: true, healthFailures: 0, hasRunningWork: false, workVisible: false, pairingsWanted: false) ?? 0,
                              Store.pollInterval(.state, activity: .active, connected: true, healthFailures: 0, hasRunningWork: false, workVisible: false, pairingsWanted: false) ?? 0)
         XCTAssertNil(Store.pollInterval(.pairings, activity: .active, connected: true, healthFailures: 0, hasRunningWork: false, workVisible: false, pairingsWanted: false))
+    }
+
+    func testClockStopsAfterLastWindowAndFinishedDatesChangeOnlyAtMidnight() async {
+        let store = makeStore(FakeFleetAPI())
+        let one = UUID(), two = UUID()
+        store.setWindow(one, visible: true)
+        store.setWindow(two, visible: true)
+        store.setWindow(one, visible: false)
+        XCTAssertNotEqual(store.activity, .hidden)
+        let day = store.today
+        let midday = day.addingTimeInterval(43_200)
+        let changed = Flag()
+        withObservationTracking { _ = store.today } onChange: { changed.set() }
+        store.tick(at: midday)
+        XCTAssertEqual(store.now, midday)
+        XCTAssertFalse(changed.isSet)
+        store.setWindow(two, visible: false)
+        XCTAssertEqual(store.activity, .hidden)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: day)!
+        store.tick(at: tomorrow)
+        XCTAssertEqual(store.now, midday)
+        XCTAssertFalse(changed.isSet)
+        store.settingsVisible = true
+        store.tick(at: tomorrow)
+        XCTAssertTrue(changed.isSet)
+        XCTAssertEqual(store.today, tomorrow)
+        store.settingsVisible = false
+        store.setWindow(one, visible: true)
+        XCTAssertEqual(store.now.timeIntervalSinceNow, 0, accuracy: 2)
+    }
+
+    func testIdenticalRepliesDoNotInvalidateTheDashboardButCompletionDoes() async throws {
+        let api = FakeFleetAPI()
+        let id = "aaaaaaaaaaaaaaaaaaaaaaaa"
+        api.setHealth(version: "0.7.0")
+        api.operationsList = [UIFixture.operation(id)]
+        let store = makeStore(api)
+        await store.refreshNow()
+        let changed = Flag()
+        withObservationTracking {
+            _ = store.connection
+            _ = store.workers
+            _ = store.runningWork
+            _ = store.finishedWork
+            _ = store.projects
+        } onChange: { changed.set() }
+        await store.refreshNow()
+        XCTAssertFalse(changed.isSet)
+        api.operationsList = [UIFixture.operation(id, status: "complete", exitCode: 0)]
+        try await store.loadOperations()
+        XCTAssertTrue(changed.isSet)
+        XCTAssertTrue(store.runningWork.isEmpty)
+    }
+
+    func testCancelledSocketReadCannotAdvanceOrDuplicateResumedOutput() async {
+        let api = FakeFleetAPI()
+        let output = UIFixture.output("line", next: 4, status: "running")
+        api.queue([output, output])
+        let feed = OperationFeed(id: "aaaaaaaaaaaaaaaaaaaaaaaa")
+        let cancelled = Task { @MainActor in await feed.poll(api) }
+        cancelled.cancel()
+        let more = await cancelled.value
+        XCTAssertFalse(more)
+        XCTAssertNil(feed.latest)
+        XCTAssertEqual(feed.text, "")
+        _ = await feed.poll(api)
+        XCTAssertEqual(api.offsets, [0, 0])
+        XCTAssertEqual(feed.text, "line")
+    }
+
+    func testConsoleTrimsByBytesWithoutSplittingUTF8OrDroppingTheEnd() {
+        let feed = OperationFeed(id: "aaaaaaaaaaaaaaaaaaaaaaaa")
+        feed.append(String(repeating: "🚢", count: OperationFeed.byteLimit / 4))
+        XCTAssertFalse(feed.earlierOutputOmitted)
+        feed.append("!")
+        XCTAssertTrue(feed.earlierOutputOmitted)
+        XCTAssertLessThanOrEqual(feed.text.utf8.count, OperationFeed.byteLimit * 3 / 4)
+        XCTAssertTrue(feed.text.hasSuffix("🚢!"))
+        XCTAssertFalse(feed.text.contains("�"))
+        feed.append(String(repeating: "航", count: OperationFeed.byteLimit / 3 + 1))
+        XCTAssertEqual(feed.text, String(repeating: "航", count: OperationFeed.byteLimit / 4))
     }
 
     func testLiveOutputIsReadIncrementallyAndStopsWhenTheRunEnds() async {

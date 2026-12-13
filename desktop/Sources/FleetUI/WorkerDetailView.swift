@@ -90,7 +90,7 @@ struct WorkerDetailView: View {
             }
             Spacer()
             if let observed = worker.observedAt {
-                Text("Checked \(FleetFormat.ago(observed, now: store.now))").font(.caption).foregroundStyle(.secondary)
+                TimeLabel { Text("Checked \(FleetFormat.ago(observed, now: store.now))") }.font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(18)
@@ -113,7 +113,7 @@ struct WorkerDetailView: View {
                         .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 } trailing: {
                     if let started = job.startedAt {
-                        Text(FleetFormat.duration(store.now.timeIntervalSince(started))).font(.data(13))
+                        TimeLabel { Text(FleetFormat.duration(store.now.timeIntervalSince(started))) }.font(.data(13))
                     }
                 }
                 if job.orphaned, let command = job.cancelCommand(machineID: worker.id) {
@@ -159,10 +159,10 @@ struct WorkerDetailView: View {
                     FactRow(label: "Work", value: reservation.label)
                     FactRow(label: "Kind", value: reservation.kind == "managed" ? "Coordinated run" : "Own SSH")
                     if let created = FleetDate.parse(reservation.createdAt) {
-                        FactRow(label: "Since", value: "\(FleetFormat.moment(created, now: store.now)) (\(FleetFormat.ago(created, now: store.now)))")
+                        TimeLabel { FactRow(label: "Since", value: "\(FleetFormat.moment(created, now: store.today)) (\(FleetFormat.ago(created, now: store.now)))") }
                     }
                     if let expires = FleetDate.parse(reservation.expiresAt) {
-                        FactRow(label: reservation.state == "active" ? "Renew by" : "Expired", value: FleetFormat.moment(expires, now: store.now))
+                        FactRow(label: reservation.state == "active" ? "Renew by" : "Expired", value: FleetFormat.moment(expires, now: store.today))
                     }
                     if let forwarding = reservation.forwarding {
                         FactRow(label: "Forwarding", value: "\(FleetFormat.plural(forwarding.forwards.count, "port")) · \(forwarding.state)")
@@ -259,7 +259,7 @@ struct WorkerDetailView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(jobs) { job in
                         let run = store.run(forJob: job.jobId)
-                        let row = RecentJobRow(job: job, outcome: OutcomeText.outcome(of: job, recorded: run?.outcome), now: store.now)
+                        let row = RecentJobRow(job: job, outcome: OutcomeText.outcome(of: job, recorded: run?.outcome), store: store)
                         if run != nil {
                             NavigationLink(value: FleetRoute.run(job.jobId)) { row }.buttonStyle(.plain)
                         } else {
@@ -334,7 +334,7 @@ struct WorkerDetailView: View {
 struct RecentJobRow: View {
     let job: RemoteJob
     let outcome: String
-    let now: Date
+    let store: FleetStore
 
     var body: some View {
         HStack(spacing: 10) {
@@ -349,7 +349,7 @@ struct RecentJobRow: View {
                     Text(FleetFormat.duration(ended - started)).font(.data(11))
                 }
                 if let ended = job.endedEpoch {
-                    Text(FleetFormat.ago(Date(timeIntervalSince1970: ended), now: now)).font(.caption).foregroundStyle(.secondary)
+                    TimeLabel { Text(FleetFormat.ago(Date(timeIntervalSince1970: ended), now: store.now)) }.font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
