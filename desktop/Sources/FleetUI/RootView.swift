@@ -84,12 +84,19 @@ struct FleetSidebar: View {
 
     var body: some View {
         List(selection: $store.selection) {
-            Section("Fleet") {
-                Label("Overview", systemImage: "square.grid.2x2").tag(SidebarItem.overview)
+            Section {
+                Label("Overview", systemImage: "sailboat").tag(SidebarItem.overview)
                 Label("Work", systemImage: "list.bullet.rectangle.portrait")
                     .badge(store.runningWork.count)
                     .tag(SidebarItem.work)
                 Label("Projects", systemImage: "shippingbox").tag(SidebarItem.projects)
+            } header: {
+                HStack(spacing: 9) {
+                    CompassRose().frame(width: 32, height: 32).foregroundStyle(FleetPalette.brass)
+                    Text("The Fleet").font(.nameplate(21, weight: .bold))
+                        .foregroundStyle(FleetPalette.ink).textCase(nil)
+                }
+                .padding(.vertical, 8)
             }
             Section {
                 ForEach(store.workers) { worker in
@@ -115,6 +122,9 @@ struct FleetSidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background(FleetPalette.sidebar)
+        .tint(FleetPalette.brass)
         .safeAreaInset(edge: .bottom) { ServiceFooter(store: store) }
     }
 }
@@ -124,9 +134,7 @@ struct WorkerSidebarRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: worker.kind.symbolName)
-                .symbolRenderingMode(.hierarchical)
-                .frame(width: 20)
+            ShipSeal(kind: worker.kind, size: 24)
             Text(worker.id)
                 .lineLimit(1)
             if worker.isDefault {

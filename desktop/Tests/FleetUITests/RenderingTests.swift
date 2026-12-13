@@ -66,6 +66,32 @@ final class RenderingTests: XCTestCase {
         XCTAssertNil(layer.animation(forKey: "pulse"))
     }
 
+    func testChartArtAndShipSeals() throws {
+        XCTAssertTrue(ChartArt.isComplete)
+        let strip = try XCTUnwrap(ChartArt.seals?.representations.first)
+        XCTAssertEqual(strip.pixelsWide, 2172)
+        XCTAssertEqual(strip.pixelsHigh, 724)
+        for kind in DeviceKind.allCases {
+            for size: CGFloat in [24, 56, 84] {
+                let renderer = ImageRenderer(content: ShipSeal(kind: kind, size: size))
+                let image = try XCTUnwrap(renderer.cgImage)
+                XCTAssertEqual(image.width, Int(size))
+                XCTAssertEqual(image.height, Int(size))
+                XCTAssertTrue(hasInk(image))
+            }
+        }
+    }
+
+    func testMastheadFitsNarrowAndWideWindows() async throws {
+        let store = try await loadedStore()
+        for width: CGFloat in [440, 680, 930, 1280] {
+            for scheme: ColorScheme in [.light, .dark] {
+                let image = try XCTUnwrap(render(OverviewView(store: store), width: width, scheme: scheme))
+                XCTAssertEqual(image.width, Int(width) + 24)
+            }
+        }
+    }
+
     func testEveryWorkerConditionRendersOnItsFaceplate() throws {
         let health = WorkerHealth(os: "Darwin", host: "desk-host", model: "Mac16,10", cpuBrand: "Apple M4", osVersion: "26.1", diskFreeBytes: 3e9,
                                   memTotalBytes: 17_179_869_184, memAvailableBytes: 2e9, memPressureLevel: 4, cpuCount: 10, loadAverage: [12.6, 8, 4])
@@ -161,7 +187,8 @@ final class RenderingTests: XCTestCase {
             try write(board, "faceplates", scheme: scheme)
             try write(capacities, "capacity", scheme: scheme)
             try write(WorkerDetailView(store: store, workerID: "desk").frame(width: 980), "worker-detail", scheme: scheme)
-            try write(OverviewView(store: store).frame(width: 1100), "overview", scheme: scheme)
+            try write(OverviewView(store: store).frame(width: 920), "overview", scheme: scheme)
+            try write(OverviewView(store: store).frame(width: 440), "narrow", scheme: scheme)
             try write(LocationSettings(store: store, preferences: store.preferences).frame(width: 600), "locations", scheme: scheme)
         }
     }

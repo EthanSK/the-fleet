@@ -72,13 +72,13 @@ struct WorkerDetailView: View {
 
     private func header(_ worker: WorkerItem) -> some View {
         HStack(alignment: .top, spacing: 18) {
-            DeviceGlyph(kind: worker.kind, size: 84)
+            ShipSeal(kind: worker.kind, size: 84)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(worker.id.uppercased()).font(.nameplate(26, weight: .bold)).tracking(1.6).textSelection(.enabled)
                     if worker.isDefault { Text("Default").font(.caption.weight(.medium)).foregroundStyle(.secondary) }
                 }
-                Text(worker.subtitle).foregroundStyle(.secondary)
+                Label(worker.subtitle, systemImage: worker.kind.symbolName).foregroundStyle(.secondary)
                 HStack(spacing: 6) {
                     ForEach(identityChips(worker), id: \.self) { chip in
                         Text(chip).font(.data(11)).padding(.horizontal, 7).padding(.vertical, 2).recessed(cornerRadius: 6)

@@ -50,6 +50,8 @@ struct WorkView: View {
             }
         }
         .listStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .background { ChartWater() }
         .searchable(text: $query, placement: .toolbar, prompt: "Search runs")
         .navigationTitle("Work")
         .toolbar { ToolbarItem { RefreshButton(store: store) } }

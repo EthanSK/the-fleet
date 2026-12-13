@@ -733,11 +733,15 @@ background polling is installed.
 ## Desktop app
 
 `desktop/` is a native SwiftUI app named The Fleet that lives in the Dock. It
-shows each ship as a faceplate with its device, status, one LED per CPU core
-lit to the current load, memory, disk and current owner; drills into health,
-recent jobs, reservations and connection; adds ships from Agent Bridge
-pairings, edits their settings and removes them; and runs saved profiles, shows
-live and finished work with receipts and logs, and cancels coordinated runs.
+shows availability on a nautical chart. Each computer has a ship portrait
+based on its device type. The hardware symbol and name identify the computer,
+and a separate status badge shows whether it can take work. Each mark on the
+load strip represents one CPU core. The cards also show memory, disk space,
+current work, reservations and pending reports.
+
+Open a ship to inspect its health, recent jobs and connection. Add ships from
+Agent Bridge pairings, change their settings or remove them. You can run saved
+profiles, view receipts and logs, and cancel coordinated runs.
 
 The running light pulses until the work ends. It stays steady with Reduce
 Motion enabled. The app pauses live output while the job view is in the

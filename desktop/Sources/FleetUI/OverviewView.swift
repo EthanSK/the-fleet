@@ -9,8 +9,8 @@ struct OverviewView: View {
     var body: some View {
         let workers = store.workers
         FleetScroll {
-            VStack(alignment: .leading, spacing: 22) {
-                header(workers)
+            VStack(alignment: .leading, spacing: 14) {
+                FleetMasthead { header(workers) }
                 if workers.isEmpty {
                     if store.configuration == nil && store.configurationError == nil && !store.serviceNeedsUpdate {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 200)
@@ -31,6 +31,9 @@ struct OverviewView: View {
                             ForEach(store.runningWork) { operation in
                                 NavigationLink(value: FleetRoute.operation(operation.id)) {
                                     OperationStrip(store: store, operation: operation)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .faceplate(cornerRadius: 10)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -44,7 +47,7 @@ struct OverviewView: View {
                     NoticeLine(text: "Couldn't read ship settings: \(error)", symbol: "exclamationmark.triangle.fill", tint: FleetPalette.stop)
                 }
             }
-            .padding(24)
+            .padding(18)
             .frame(maxWidth: 1240, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -70,7 +73,9 @@ struct OverviewView: View {
         let running = workers.filter { $0.status.condition == .running }.count
         VStack(alignment: .leading, spacing: 6) {
             Text(workers.isEmpty ? "No ships yet" : "\(available) of \(FleetFormat.plural(workers.count, "ship")) available")
-                .font(.nameplate(26, weight: .bold))
+                .font(.nameplate(29, weight: .bold))
+                .fixedSize(horizontal: false, vertical: true)
+                .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
             HStack(spacing: 6) {
                 if running > 0 { Text("\(running) running") }
                 if running > 0, store.stateObservedAt != nil { Text("·") }
@@ -80,8 +85,8 @@ struct OverviewView: View {
                     Text("Checking ships…")
                 }
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .font(.callout.weight(.medium))
+            .foregroundStyle(FleetPalette.gold)
         }
         .accessibilityElement(children: .combine)
     }
@@ -119,18 +124,19 @@ struct DeviceCard: View {
     private var nameplate: some View {
         HStack(spacing: 6) {
             Text(worker.id.uppercased())
-                .font(.nameplate(15)).tracking(1.4).lineLimit(1).help(worker.id)
+                .font(.nameplate(18, weight: .bold)).tracking(1.2)
+                .foregroundStyle(FleetPalette.ink).lineLimit(1).help(worker.id)
             if worker.isDefault {
-                Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(.secondary).help("Default ship")
+                Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(FleetPalette.brass).help("Default ship")
             }
         }
     }
 
     var body: some View {
         let tint = FleetPalette.color(for: worker.availability.condition)
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                DeviceGlyph(kind: worker.kind, size: 52)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                ShipSeal(kind: worker.kind, size: 56)
                 VStack(alignment: .leading, spacing: 3) {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -143,17 +149,24 @@ struct DeviceCard: View {
                             StatusBadge(condition: worker.availability.condition)
                         }
                     }
-                    Text(worker.subtitle)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Image(systemName: worker.kind.symbolName).accessibilityHidden(true)
+                        Text(worker.subtitle).lineLimit(1).help(worker.subtitle)
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 }
             }
 
             // Every faceplate keeps the same layout; one that hasn't answered is a dark panel.
             MetricsBlock(health: worker.health, tint: tint, minimumDiskGiB: limits?.minFreeDiskGiB)
 
-            Rectangle().fill(FleetPalette.plateEdge).frame(height: 1)
+            HStack(spacing: 6) {
+                Rectangle().fill(FleetPalette.plateEdge).frame(height: 1)
+                Rectangle().fill(FleetPalette.brass).frame(width: 4, height: 4).rotationEffect(.degrees(45))
+                Rectangle().fill(FleetPalette.plateEdge).frame(height: 1)
+            }
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 7) {
                 CapacityLine(worker: worker)
@@ -174,7 +187,8 @@ struct DeviceCard: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
         .faceplate(raised: hovering)
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .combine)
@@ -191,7 +205,7 @@ struct MetricsBlock: View {
     private static let labelWidth: CGFloat = 70
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 7) {
             let cores = health?.cpuCount ?? 8
             let load = health?.loadAverage?.first
             CoreStrip(reading: CoreLoad(load: load ?? 0, cores: cores), tint: tint)

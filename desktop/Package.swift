@@ -22,7 +22,8 @@ let package = Package(
         .target(name: "FleetKit", path: "Sources/FleetKit"),
 
         // SwiftUI views and the observable store driving them.
-        .target(name: "FleetUI", dependencies: ["FleetKit", .product(name: "Sparkle", package: "Sparkle")], path: "Sources/FleetUI"),
+        .target(name: "FleetUI", dependencies: ["FleetKit", .product(name: "Sparkle", package: "Sparkle")], path: "Sources/FleetUI",
+                resources: [.process("Artwork")]),
 
         .executableTarget(name: "TheFleet", dependencies: ["FleetUI"], path: "Sources/TheFleet",
                           linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),

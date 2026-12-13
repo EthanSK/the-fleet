@@ -1,7 +1,5 @@
-// Visual language: each worker is an equipment faceplate — anodised aluminium
-// in light mode, graphite in dark — with an engraved nameplate and one activity
-// LED per CPU core. Status colours follow airfield lighting: threshold green
-// (cleared), taxiway blue (moving), hold-short amber (held) and stop-bar red.
+// Nautical chart paper in daylight, deep ocean ink at night. Brass is for
+// furniture and type. Green, blue, amber and red remain operational. — GPT-6.3 Astra
 
 import SwiftUI
 import AppKit
@@ -17,20 +15,26 @@ public enum FleetPalette {
         })
     }
 
-    public static let cleared = dynamic(light: 0x1E9A58, dark: 0x3CCB7F)
-    public static let taxiway = dynamic(light: 0x2462D6, dark: 0x5E96FF)
-    public static let hold = dynamic(light: 0xB06A00, dark: 0xF4AE42)
-    public static let stop = dynamic(light: 0xC8372D, dark: 0xF2655C)
-    public static let idle = dynamic(light: 0x868D97, dark: 0x7F8792)
+    static let sea = dynamic(light: 0xEEE8D9, dark: 0x071921)
+    static let gold = Color(red: 0.94, green: 0.76, blue: 0.45)
+    static let brass = dynamic(light: 0x80561B, dark: 0xEAC07A)
+    static let ink = dynamic(light: 0x182F34, dark: 0xF7E9C9)
+    static let sidebar = dynamic(light: 0xE4DAC5, dark: 0x0A2029)
 
-    static let plateTop = dynamic(light: 0xF8F9FB, dark: 0x2B2F36)
-    static let plateBottom = dynamic(light: 0xE8EBEF, dark: 0x202328)
-    static let plateEdge = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.09)
-    static let plateHighlight = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.9, darkAlpha: 0.06)
-    static let well = dynamic(light: 0xDCE0E6, dark: 0x16181C)
-    static let wellEdge = dynamic(light: 0x000000, dark: 0x000000, lightAlpha: 0.08, darkAlpha: 0.45)
-    static let ledOff = dynamic(light: 0xC9CED5, dark: 0x343941)
-    static let engraving = dynamic(light: 0x5B6370, dark: 0x9BA3AE)
+    public static let cleared = dynamic(light: 0x006A50, dark: 0x5CDEB2)
+    public static let taxiway = dynamic(light: 0x165E99, dark: 0x79C7FA)
+    public static let hold = dynamic(light: 0x954900, dark: 0xFFB55F)
+    public static let stop = dynamic(light: 0xBC3023, dark: 0xFF8479)
+    public static let idle = dynamic(light: 0x546168, dark: 0xA3B6BA)
+
+    static let plateTop = dynamic(light: 0xFFFCF1, dark: 0x14333D)
+    static let plateBottom = dynamic(light: 0xF8F2E3, dark: 0x0E252F)
+    static let plateEdge = dynamic(light: 0x89632D, dark: 0xD5AB66, lightAlpha: 0.36, darkAlpha: 0.35)
+    static let plateHighlight = dynamic(light: 0xFFFFFF, dark: 0xF3D7A6, lightAlpha: 0.82, darkAlpha: 0.13)
+    static let well = dynamic(light: 0xE8DECB, dark: 0x071C24)
+    static let wellEdge = dynamic(light: 0x835C23, dark: 0xD5AB66, lightAlpha: 0.31, darkAlpha: 0.24)
+    static let ledOff = dynamic(light: 0xD8D2BE, dark: 0x35505A)
+    static let engraving = dynamic(light: 0x775221, dark: 0xE3C189)
 
     public static func color(for condition: WorkerCondition) -> Color {
         switch condition {
@@ -77,9 +81,9 @@ public enum FleetPalette {
 }
 
 extension Font {
-    /// Engraved nameplate: SF Pro Expanded, used for names and headlines only.
+    /// Ship names and titles use the system serif. Numbers keep their fixed width. — GPT-6.3 Astra
     static func nameplate(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
-        .system(size: size, weight: weight).width(.expanded)
+        .system(size: size, weight: weight, design: .serif)
     }
 
     static let eyebrow = Font.system(size: 10, weight: .semibold).width(.expanded)

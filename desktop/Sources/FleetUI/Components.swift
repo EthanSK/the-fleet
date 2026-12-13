@@ -16,12 +16,12 @@ struct Faceplate: ViewModifier {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(LinearGradient(colors: [FleetPalette.plateTop, FleetPalette.plateBottom], startPoint: .top, endPoint: .bottom))
                     .overlay(alignment: .top) {
-                        // The milled top edge catching light.
+                        // Narrow highlight along the brass rim. — GPT-6.3 Astra
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                             .strokeBorder(LinearGradient(colors: [FleetPalette.plateHighlight, .clear], startPoint: .top, endPoint: .center), lineWidth: 1)
                     }
                     .overlay {
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(FleetPalette.plateEdge, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(raised ? FleetPalette.brass : FleetPalette.plateEdge, lineWidth: 1)
                     }
                     .shadow(color: .black.opacity(raised ? 0.16 : 0.07), radius: raised ? 10 : 5, y: raised ? 4 : 2)
             }
@@ -152,6 +152,10 @@ struct StatusBadge: View {
                 .foregroundStyle(FleetPalette.color(for: condition))
         }
         .fixedSize()
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(FleetPalette.color(for: condition).opacity(0.09), in: Capsule())
+        .overlay(Capsule().strokeBorder(FleetPalette.color(for: condition).opacity(0.32), lineWidth: 0.75))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(condition.title)
     }
@@ -181,7 +185,7 @@ struct OutcomeBadge: View {
 struct CoreStrip: View {
     let reading: CoreLoad
     let tint: Color
-    var height: CGFloat = 12
+    var height: CGFloat = 8
 
     var body: some View {
         HStack(spacing: 6) {
@@ -190,13 +194,6 @@ struct CoreStrip: View {
                     let lit = index < reading.lit
                     RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                         .fill(lit ? tint : FleetPalette.ledOff)
-                        .overlay(alignment: .top) {
-                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                .fill(.white.opacity(lit ? 0.35 : 0.12))
-                                .frame(height: height * 0.35)
-                                .padding(1)
-                        }
-                        .shadow(color: lit ? tint.opacity(0.6) : .clear, radius: 3)
                         .frame(maxWidth: 18)
                 }
             }
@@ -437,11 +434,14 @@ struct FleetScroll<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        if inline {
-            content.frame(maxWidth: .infinity, alignment: .topLeading)
-        } else {
-            ScrollView { content }
+        Group {
+            if inline {
+                content.frame(maxWidth: .infinity, alignment: .topLeading)
+            } else {
+                ScrollView { content }
+            }
         }
+        .background { ChartWater() }
     }
 }
 
