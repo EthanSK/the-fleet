@@ -14,6 +14,8 @@ public struct FleetRootView: View {
     }
 
     public var body: some View {
+        let atHorizon = store.connection.isConnected && (store.selection ?? .overview) == .overview
+            && store.overviewPath.isEmpty
         NavigationSplitView {
             FleetSidebar(store: store)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 228, max: 320)
@@ -23,6 +25,9 @@ public struct FleetRootView: View {
                 if store.serviceNeedsUpdate, store.connection.isConnected { OutdatedServiceBanner() }
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+        .background {
+            if atHorizon { OceanTitlebar().frame(width: 0, height: 0) }
         }
         .sheet(item: $store.sheet) { sheet in
             switch sheet {

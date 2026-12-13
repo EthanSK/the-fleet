@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 art=desktop/Sources/FleetUI/Artwork
-cwebp -quiet -q 88 -m 6 "$art/BlackFlag.png" -o docs/flagship.webp
+cwebp -quiet -q 88 -m 6 "tools/Artwork/BlackFlag.png" -o docs/flagship.webp
 cwebp -quiet -q 90 -m 6 -resize 1086 362 "$art/ShipSeals.png" -o docs/ships.webp
 magick desktop/Resources/FleetShips.png -resize 192x192 -strip docs/icon.png
 cp docs/flagship.webp "$temp/"

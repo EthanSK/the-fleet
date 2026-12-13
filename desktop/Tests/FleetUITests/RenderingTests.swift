@@ -68,6 +68,8 @@ final class RenderingTests: XCTestCase {
 
     func testChartArtAndShipSeals() throws {
         XCTAssertTrue(ChartArt.isComplete)
+        let horizon = try XCTUnwrap(ChartArt.horizon?.representations.first)
+        XCTAssertEqual(horizon.pixelsWide, 3 * horizon.pixelsHigh)
         let strip = try XCTUnwrap(ChartArt.seals?.representations.first)
         XCTAssertEqual(strip.pixelsWide, 2172)
         XCTAssertEqual(strip.pixelsHigh, 724)
@@ -85,7 +87,29 @@ final class RenderingTests: XCTestCase {
         }
     }
 
-    func testMastheadFitsNarrowAndWideWindows() async throws {
+    func testOceanTitlebarRestoresItsOwnWindowOnLeavingOverview() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 780, height: 520),
+                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
+        window.title = "Overview"
+        window.titlebarSeparatorStyle = .line
+        window.titlebarAppearsTransparent = false
+        let content = try XCTUnwrap(window.contentView)
+        let anchor = OceanTitlebar.Anchor()
+        for _ in 0..<2 {
+            content.addSubview(anchor)
+            XCTAssertTrue(window.titlebarAppearsTransparent)
+            XCTAssertEqual(window.titlebarSeparatorStyle, .none)
+            XCTAssertEqual(window.titleVisibility, .visible)
+            XCTAssertEqual(window.title, "Overview")
+            anchor.removeFromSuperview()
+            XCTAssertFalse(window.titlebarAppearsTransparent)
+            XCTAssertEqual(window.titlebarSeparatorStyle, .line)
+            XCTAssertEqual(window.titleVisibility, .visible)
+        }
+    }
+
+    func testOceanOverviewFitsNarrowAndWideWindows() async throws {
         let store = try await loadedStore()
         for width: CGFloat in [440, 680, 930, 1280] {
             for scheme: ColorScheme in [.light, .dark] {

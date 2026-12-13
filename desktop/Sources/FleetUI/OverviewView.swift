@@ -8,9 +8,45 @@ struct OverviewView: View {
 
     var body: some View {
         let workers = store.workers
-        FleetScroll {
+        VStack(spacing: 0) {
+            header(workers)
+                .foregroundStyle(Color(red: 1, green: 0.94, blue: 0.79))
+                .padding(.leading, 26)
+                .padding(.trailing, 120)
+                .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
+            shipsAndWork(workers)
+        }
+        .background {
+            ChartWater()
+                .overlay(alignment: .top) { FleetHorizon() }
+                .ignoresSafeArea(.container, edges: .top)
+        }
+        .navigationTitle("Overview")
+        .toolbar(removing: overviewTitle)
+        .toolbarColorScheme(.dark, for: .windowToolbar)
+        .toolbar {
+            ToolbarItem { Spacer() }
+            ToolbarItemGroup {
+                RefreshButton(store: store)
+                Button {
+                    store.sheet = .addWorker
+                } label: {
+                    Label("Add ship", systemImage: "plus")
+                }
+                .help("Add a paired computer as a ship")
+                .disabled(store.serviceNeedsUpdate)
+            }
+        }
+    }
+
+    private var overviewTitle: ToolbarDefaultItemKind? {
+        if #available(macOS 15, *) { return .title }
+        return nil
+    }
+
+    private func shipsAndWork(_ workers: [WorkerItem]) -> some View {
+        FleetScroll(showsChart: false) {
             VStack(alignment: .leading, spacing: 14) {
-                FleetMasthead { header(workers) }
                 if workers.isEmpty {
                     if store.configuration == nil && store.configurationError == nil && !store.serviceNeedsUpdate {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 200)
@@ -47,22 +83,10 @@ struct OverviewView: View {
                     NoticeLine(text: "Couldn't read ship settings: \(error)", symbol: "exclamationmark.triangle.fill", tint: FleetPalette.stop)
                 }
             }
-            .padding(18)
+            .padding(.top, 10)
+            .padding([.horizontal, .bottom], 18)
             .frame(maxWidth: 1240, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .navigationTitle("Overview")
-        .toolbar {
-            ToolbarItemGroup {
-                RefreshButton(store: store)
-                Button {
-                    store.sheet = .addWorker
-                } label: {
-                    Label("Add ship", systemImage: "plus")
-                }
-                .help("Add a paired computer as a ship")
-                .disabled(store.serviceNeedsUpdate)
-            }
         }
     }
 
@@ -73,7 +97,7 @@ struct OverviewView: View {
         let running = workers.filter { $0.status.condition == .running }.count
         VStack(alignment: .leading, spacing: 6) {
             Text(workers.isEmpty ? "No ships yet" : "\(available) of \(FleetFormat.plural(workers.count, "ship")) available")
-                .font(.nameplate(29, weight: .bold))
+                .font(.nameplate(28, weight: .bold))
                 .fixedSize(horizontal: false, vertical: true)
                 .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
             HStack(spacing: 6) {

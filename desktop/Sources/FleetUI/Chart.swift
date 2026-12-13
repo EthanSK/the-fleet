@@ -9,7 +9,7 @@ import FleetKit
 /// carries the same two originals in Contents/Resources. — GPT-6.3 Astra
 @MainActor
 public enum ChartArt {
-    static let flagship = load("BlackFlag")
+    static let horizon = load("Horizon")
     static let seals = load("ShipSeals")
 
     private static func load(_ name: String) -> NSImage? {
@@ -18,7 +18,7 @@ public enum ChartArt {
     }
 
     public static var isComplete: Bool {
-        [flagship, seals].allSatisfy { $0?.isValid == true }
+        [horizon, seals].allSatisfy { $0?.isValid == true }
     }
 }
 
@@ -78,57 +78,56 @@ struct ShipSeal: View {
     }
 }
 
-/// The right-hand engraving shrinks with the window. The title has a
-/// solid ink backing even when it needs a second line. — GPT-6.3 Astra
-struct FleetMasthead<Content: View>: View {
-    @ViewBuilder let content: Content
+/// A split window can still draw a grey strip with SwiftUI's toolbar background
+/// hidden. Make only the Overview window's title bar transparent. Keep the
+/// native window name, drag area and controls. — GPT-6.3 Astra
+struct OceanTitlebar: NSViewRepresentable {
+    final class Anchor: NSView {
+        private var original: (transparent: Bool, separator: NSTitlebarSeparatorStyle)?
 
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            content.fixedSize(horizontal: true, vertical: false).padding(.trailing, 286)
-            content.padding(.trailing, 156)
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if let window, let original {
+                window.titlebarAppearsTransparent = original.transparent
+                window.titlebarSeparatorStyle = original.separator
+                self.original = nil
+            }
+            super.viewWillMove(toWindow: newWindow)
         }
-        .foregroundStyle(Color(red: 1, green: 0.94, blue: 0.79))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 24)
-        .padding(.trailing, 12)
-        .padding(.vertical, 16)
-        .frame(minHeight: 120, alignment: .leading)
-        .background {
-            let ink = Color(red: 0.025, green: 0.114, blue: 0.143)
-            GeometryReader { box in
-                let width = min(box.size.width * 0.66, box.size.height * 3)
-                ZStack(alignment: .trailing) {
-                    ink
-                    if let ship = ChartArt.flagship {
-                        Image(nsImage: ship).resizable().interpolation(.high)
-                            .frame(width: width, height: width / 3)
-                            .mask(LinearGradient(colors: [.clear, .black, .black, .black],
-                                                 startPoint: .leading, endPoint: .trailing))
-                            .mask {
-                                if width < box.size.height * 3 {
-                                    LinearGradient(stops: [.init(color: .clear, location: 0),
-                                                           .init(color: .black, location: 0.09),
-                                                           .init(color: .black, location: 0.87),
-                                                           .init(color: .clear, location: 1)],
-                                                   startPoint: .top, endPoint: .bottom)
-                                } else {
-                                    Color.black
-                                }
-                            }
-                    }
-                    LinearGradient(stops: [.init(color: ink, location: 0.45),
-                                           .init(color: ink.opacity(0), location: 0.72)],
-                                   startPoint: .leading, endPoint: .trailing)
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            original = (window.titlebarAppearsTransparent, window.titlebarSeparatorStyle)
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) {}
+}
+
+/// The open ocean extends behind the native toolbar and fades into the chart
+/// under the first row of ships. Only the time labels need to tick. — GPT-6.3 Astra
+struct FleetHorizon: View {
+    var body: some View {
+        GeometryReader { box in
+            ZStack {
+                Color(red: 0.025, green: 0.114, blue: 0.143)
+                if let ocean = ChartArt.horizon {
+                    Image(nsImage: ocean).resizable().interpolation(.high)
+                        .scaledToFill()
+                        .frame(width: box.size.width, height: box.size.height)
+                        .clipped()
                 }
             }
-            .accessibilityHidden(true)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(FleetPalette.gold.opacity(0.56), lineWidth: 1)
-        }
+        .frame(height: 194)
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0.79),
+                                     .init(color: .clear, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

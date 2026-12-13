@@ -431,6 +431,7 @@ struct RefreshButton: View {
 /// scroll views; the app itself always scrolls.
 struct FleetScroll<Content: View>: View {
     @Environment(\.fleetInlineScroll) private var inline
+    var showsChart = true
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -441,7 +442,7 @@ struct FleetScroll<Content: View>: View {
                 ScrollView { content }
             }
         }
-        .background { ChartWater() }
+        .background { if showsChart { ChartWater() } }
     }
 }
 
