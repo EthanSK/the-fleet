@@ -6,6 +6,7 @@
 import XCTest
 import SwiftUI
 import ImageIO
+import AVFoundation
 @testable import FleetUI
 @testable import FleetKit
 
@@ -162,18 +163,52 @@ final class RenderingTests: XCTestCase {
         XCTAssertEqual(distinct.count, 30)
     }
 
+    func testOceanStripMatchesTheBottomHalfOfTheSunsetAndHasNoAudio() async throws {
+        let url = try XCTUnwrap(ChartArt.ocean)
+        XCTAssertTrue(url.isFileURL)
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.load(.tracks)
+        XCTAssertEqual(tracks.map(\.mediaType), [.video])
+        let track = try XCTUnwrap(tracks.first)
+        let size = try await track.load(.naturalSize)
+        let rate = try await track.load(.nominalFrameRate)
+        let duration = try await asset.load(.duration)
+        XCTAssertEqual(size.width, size.height * 6)
+        XCTAssertEqual(rate, 24)
+        XCTAssertEqual(duration.seconds, 18, accuracy: 0.01)
+    }
+
+    func testOceanDefersToVisibilityAndPower() {
+        for state: ProcessInfo.ThermalState in [.nominal, .fair, .serious, .critical] {
+            XCTAssertFalse(WaterView.permitsPlayback(visible: false, lowPower: false, thermal: state))
+            XCTAssertFalse(WaterView.permitsPlayback(visible: true, lowPower: true, thermal: state))
+            XCTAssertEqual(WaterView.permitsPlayback(visible: true, lowPower: false, thermal: state),
+                           state == .nominal || state == .fair)
+        }
+    }
+
+    func testOceanOffWindowDoesNotStartADecoder() throws {
+        let view = WaterView(url: try XCTUnwrap(ChartArt.ocean))
+        let layer = try XCTUnwrap(view.layer as? AVPlayerLayer)
+        view.viewDidUnhide()
+        XCTAssertNil(layer.player)
+        OceanStrip.dismantleNSView(view, coordinator: ())
+        XCTAssertNil(layer.player)
+    }
+
     func testOceanReachesBothTopCornersAndFadesIntoTheChart() throws {
         for width in [440, 920, 1720] {
             let renderer = ImageRenderer(content: FleetHorizon().frame(width: CGFloat(width)))
             let image = try XCTUnwrap(renderer.cgImage)
             XCTAssertEqual(image.width, width)
+            XCTAssertEqual(image.height, 194)
             let pixels = NSBitmapImageRep(cgImage: image)
             for x in [0, width / 2, width - 1] {
                 let sky = try XCTUnwrap(pixels.colorAt(x: x, y: 0))
                 let water = try XCTUnwrap(pixels.colorAt(x: x, y: image.height * 89 / 100))
                 let edge = try XCTUnwrap(pixels.colorAt(x: x, y: image.height - 1))
                 XCTAssertGreaterThan(sky.alphaComponent, 0.98)
-                XCTAssertTrue((0.25...0.75).contains(water.alphaComponent))
+                XCTAssertTrue((0.25...0.75).contains(water.alphaComponent), "\(width)px at \(x), opacity \(water.alphaComponent)")
                 XCTAssertEqual(edge.alphaComponent, 0)
             }
         }

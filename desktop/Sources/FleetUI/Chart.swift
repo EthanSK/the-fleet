@@ -1,4 +1,4 @@
-// Static illustrations for The Fleet. The dashboard clock belongs to the time
+// Chart artwork for The Fleet. The dashboard clock belongs to the time
 // labels alone, never to the chart or its ships. — GPT-6.3 Astra
 
 import AppKit
@@ -9,16 +9,17 @@ import FleetKit
 /// carries the same artwork in Contents/Resources. — GPT-6.3 Astra
 @MainActor
 public enum ChartArt {
+    private static let resources = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main : Bundle.module
     static let horizon = load("Horizon")
+    static let ocean = resources.url(forResource: "Ocean", withExtension: "mp4")
     static let ships = load("Steamships")
 
     private static func load(_ name: String) -> NSImage? {
-        let bundle = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main : Bundle.module
-        return bundle.url(forResource: name, withExtension: "png").flatMap { NSImage(contentsOf: $0) }
+        resources.url(forResource: name, withExtension: "png").flatMap { NSImage(contentsOf: $0) }
     }
 
     public static var isComplete: Bool {
-        [horizon, ships].allSatisfy { $0?.isValid == true }
+        ocean != nil && [horizon, ships].allSatisfy { $0?.isValid == true }
     }
 }
 
@@ -122,8 +123,13 @@ struct ShipIcon: View {
 }
 
 /// The open ocean extends behind the native toolbar and fades into the chart
-/// under the first row of ships. Only the time labels need to tick. — GPT-6.3 Astra
+/// under the first row of ships. The horizon is halfway down the original
+/// painting. Crop the moving water with it so the reflection tracks the sun
+/// at every window width. — GPT-6.3 Astra
 struct FleetHorizon: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var onScreen = false
+
     var body: some View {
         GeometryReader { box in
             ZStack {
@@ -131,12 +137,23 @@ struct FleetHorizon: View {
                 if let ocean = ChartArt.horizon {
                     Image(nsImage: ocean).resizable().interpolation(.high)
                         .scaledToFill()
+                        .overlay(alignment: .bottom) {
+                            if onScreen, !reduceMotion, let url = ChartArt.ocean {
+                                OceanStrip(url: url)
+                                    .frame(height: max(box.size.height, box.size.width / 3) / 2)
+                            }
+                        }
                         .frame(width: box.size.width, height: box.size.height)
                         .clipped()
                 }
             }
         }
         .frame(height: 194)
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false }
+        // Fade the sky, still water and playback together. Masking each
+        // layer separately makes the bottom of the banner too opaque.
+        .compositingGroup()
         // End just inside the view. A gradient ending at the boundary can
         // leave its last rasterised row partly opaque on a 1× display.
         .mask(LinearGradient(stops: [.init(color: .black, location: 0.79),

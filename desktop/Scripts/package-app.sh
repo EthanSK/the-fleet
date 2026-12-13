@@ -68,6 +68,7 @@ ditto "${BIN_PATH}/Sparkle.framework" "${APP_DIR}/Contents/Frameworks/Sparkle.fr
 cp "${BIN_PATH}/TheFleet" "${APP_DIR}/Contents/MacOS/TheFleet"
 cp "${WORK_DIR}/AppIcon.icns" "${APP_DIR}/Contents/Resources/AppIcon.icns"
 cp "${DESKTOP_DIR}"/Sources/FleetUI/Artwork/*.png "${APP_DIR}/Contents/Resources/"
+cp "${DESKTOP_DIR}/Sources/FleetUI/Artwork/Ocean.mp4" "${APP_DIR}/Contents/Resources/"
 cp "${DESKTOP_DIR}/Resources/Info.plist" "${APP_DIR}/Contents/Info.plist"
 cp "${REPO_ROOT}/LICENSE" "${APP_DIR}/Contents/Resources/LICENSE"
 plutil -replace CFBundleShortVersionString -string "${VERSION}" "${APP_DIR}/Contents/Info.plist"

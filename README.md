@@ -806,6 +806,17 @@ do not establish physical hardware or live desktop acceptance.
 
 First-party code uses No-Sale Terms 1.0; see LICENSE and LICENSING.md. Source and the macOS download are published in this repository and its Releases.
 
+### Overview ocean
+
+Only the water below the painted horizon moves. The Mac app plays a silent,
+local 18-second loop on a separate layer. It shows the original still image
+with Reduce Motion, Low Power Mode or serious thermal pressure. Leaving Overview
+or fully covering the window releases the player.
+
+The wave renderer runs offline. To regenerate the bundled `Ocean.mp4` after
+editing the waves, run `swift -O tools/render-ocean.swift` from the repository
+root with FFmpeg and libx264 installed. Normal builds use the checked-in clip.
+
 ### Website
 
 GitHub Pages serves [the website](https://ethansk.github.io/the-fleet/) from

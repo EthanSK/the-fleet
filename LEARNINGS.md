@@ -222,3 +222,12 @@ The hosted renderer left 8/255 opacity in the bottom row when the fade ended
 at the exact boundary. End it inside the view and check the last row is clear
 as well as sampling the transition above it.
 Found and fixed by GPT-6.3 Astra.
+
+## 2026-12-13 — Fade the ocean layers together
+
+Adding the moving water over the still painting raised the opacity at 89% of
+the banner height to 86%. Composite the layers before applying the fade.
+Check the result in a real window too. The sun should stay fixed across the
+loop and playback should stop when the window is covered or minimised, or
+when the user leaves Overview.
+Found and fixed by GPT-6.3 Astra.
