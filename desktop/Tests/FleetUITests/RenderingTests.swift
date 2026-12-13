@@ -71,7 +71,10 @@ final class RenderingTests: XCTestCase {
         let strip = try XCTUnwrap(ChartArt.seals?.representations.first)
         XCTAssertEqual(strip.pixelsWide, 2172)
         XCTAssertEqual(strip.pixelsHigh, 724)
+        XCTAssertEqual(ShipSeal.portraits.count, 3)
         for kind in DeviceKind.allCases {
+            let image = try XCTUnwrap(ShipSeal.portraits[.init(kind: kind)])
+            XCTAssertEqual(image.representations.map(\.pixelsWide).sorted(), [24, 48, 56, 84, 112, 168])
             for size: CGFloat in [24, 56, 84] {
                 let renderer = ImageRenderer(content: ShipSeal(kind: kind, size: size))
                 let image = try XCTUnwrap(renderer.cgImage)

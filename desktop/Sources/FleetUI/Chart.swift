@@ -28,21 +28,47 @@ struct ShipSeal: View {
     let kind: DeviceKind
     let size: CGFloat
 
-    /// Centres and diameter, in pixels in the original engraved strip. — GPT-6.3 Astra
-    private var centerX: CGFloat {
-        switch kind {
-        case .macMini, .iMac: return 1082
-        case .linux, .macPro: return 1795
-        case .macBook, .macStudio, .mac: return 371
+    /// The three centres on the engraved strip are slightly uneven. — GPT-6.3 Astra
+    enum Portrait: Int, CaseIterable {
+        case galleon = 371, cutter = 1082, frigate = 1795
+
+        init(kind: DeviceKind) {
+            switch kind {
+            case .macMini, .iMac: self = .cutter
+            case .linux, .macPro: self = .frigate
+            case .macBook, .macStudio, .mac: self = .galleon
+            }
         }
     }
 
+    /// Filter the tiny rigging once, at actual sidebar, card and detail pixel
+    /// sizes. Scaling the full strip in SwiftUI lost lines on 1× displays. — GPT-6.3 Astra
+    static let portraits: [Portrait: NSImage] = {
+        guard let strip = ChartArt.seals?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [:] }
+        var cache: [Portrait: NSImage] = [:]
+        for portrait in Portrait.allCases {
+            let rect = CGRect(x: portrait.rawValue - 321, y: 37, width: 642, height: 642)
+            guard let crop = strip.cropping(to: rect) else { continue }
+            let image = NSImage(size: NSSize(width: 56, height: 56))
+            for pixels in [24, 48, 56, 84, 112, 168] {
+                guard let context = CGContext(data: nil, width: pixels, height: pixels,
+                    bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+                context.interpolationQuality = .high
+                context.draw(crop, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
+                guard let filtered = context.makeImage() else { continue }
+                let rep = NSBitmapImageRep(cgImage: filtered)
+                rep.size = image.size
+                image.addRepresentation(rep)
+            }
+            if image.isValid { cache[portrait] = image }
+        }
+        return cache
+    }()
+
     var body: some View {
-        if let seals = ChartArt.seals {
-            let scale = size / 642
-            Image(nsImage: seals).resizable().interpolation(.high)
-                .frame(width: 2172 * scale, height: 724 * scale)
-                .offset(x: (1086 - centerX) * scale, y: 4 * scale)
+        if let image = Self.portraits[Portrait(kind: kind)] {
+            Image(nsImage: image).resizable().interpolation(.high)
                 .frame(width: size, height: size)
                 .clipShape(Circle())
                 .accessibilityLabel(kind.title)
