@@ -5,7 +5,7 @@
 // copies its host, user or key into Fleet Runner's files.
 
 import { usageError } from '../errors.ts';
-import { loadMachines, saveMachines } from '../registry.ts';
+import { FIRST_SHIP, loadMachines, saveMachines } from '../registry.ts';
 import { DEFAULT_LIMITS, findMachine, type Machine } from '../schema/machines.ts';
 import { loadAgentBridgeRoute } from '../transport/agentBridgeConfig.ts';
 import { expectPositionals, parseArgs, single } from './args.ts';
@@ -17,7 +17,7 @@ export function machinesCommand(context: CliContext, argv: readonly string[]): n
   parseArgs(argv, {});
   const registry = loadMachines(context.paths);
   if (registry.machines.length === 0) {
-    print(context, 'No machines registered. Add one with: fleet-runner machine add <id> --bridge-target <Agent Bridge target>');
+    print(context, FIRST_SHIP);
     return 0;
   }
   for (const machine of registry.machines) {

@@ -565,8 +565,43 @@ public final class FleetStore {
         selection = item
     }
 
+    /// Recheck both the socket and disk before a first install. Another
+    /// client may already have started or installed the command. — GPT-6.3 Astra
+    func installAndStart(from source: URL) async {
+        guard !isStartingService, connection == .notRunning else { return }
+        let version = connectionVersion
+        isStartingService = true
+        serviceStartError = nil
+        defer { if version == connectionVersion { isStartingService = false } }
+        await refreshHealth()
+        guard version == connectionVersion, connection == .notRunning else { return }
+        applyLocations()
+        guard version == connectionVersion else { return }
+        if !locations.hasCommand {
+            guard preferences.scriptPath.isEmpty, locations.launchAgent == nil, locations.hasNode else {
+                serviceStartError = "Check Node and The Fleet command in Settings → Locations."
+                return
+            }
+            let home = discovery.userHome
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try CommandInstall.install(from: source, userHome: home)
+                }.value
+            } catch {
+                if version == connectionVersion { serviceStartError = message(error) }
+                return
+            }
+            guard version == connectionVersion else { return }
+            applyLocations()
+        }
+        guard version == connectionVersion, connection == .notRunning else { return }
+        isStartingService = false
+        await startService()
+    }
+
     public func startService() async {
         guard !isStartingService else { return }
+        applyLocations()
         let version = connectionVersion
         serviceStartError = nil
         guard let core = locations.core else {

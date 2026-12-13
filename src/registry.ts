@@ -17,6 +17,11 @@ import { DEFAULT_LIMITS, findMachine, parseMachines, type Machine, type Machines
 import { IDENTIFIER_PATTERN, parseJson, Reader } from './schema/validate.ts';
 import { writeJsonAtomically } from './fileState.ts';
 
+// Keep the first-ship advice consistent across selection, listing and doctor. — GPT-6.3 Astra
+export const FIRST_SHIP = 'No fleet machines registered. Check your pairings with "agent-bridge list". '
+  + 'Replace MyShip with the paired name in "the-fleet machine add desk --bridge-target MyShip --default". '
+  + 'For setup on both computers, see https://ethansk.github.io/the-fleet/#pair';
+
 export interface RegistrationEntry {
   readonly schemaVersion: 1;
   readonly id: string;
@@ -139,7 +144,7 @@ export function selectMachine(registry: MachinesRegistry, explicit: string | und
   const only = registry.machines.length === 1 ? registry.machines[0] : undefined;
   if (only) return only;
   if (registry.machines.length === 0) {
-    throw usageError('No fleet machines registered. Run: fleet-runner machine add <id> --bridge-target <Agent Bridge target>');
+    throw usageError(FIRST_SHIP);
   }
   throw usageError('Several machines are registered. Pass --machine or set defaultMachine.');
 }

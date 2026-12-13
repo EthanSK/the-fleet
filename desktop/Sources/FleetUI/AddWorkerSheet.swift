@@ -33,13 +33,24 @@ struct AddWorkerSheet: View {
             }
             .padding(20)
             Divider()
-            HStack(alignment: .top, spacing: 0) {
-                pairingList.frame(width: 270)
-                Divider()
-                form.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            if let list = store.pairings, list.targets.isEmpty, store.pairingsError == nil {
+                FleetScroll {
+                    NoPairingsView(found: list.found, configPath: list.configPath) { Task { await store.reloadPairings() } }
+                        .padding(22).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                HStack(alignment: .top, spacing: 0) {
+                    pairingList.frame(width: 270)
+                    Divider()
+                    form.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
             }
             Divider()
             HStack {
+                Link("Pairing guide", destination: SetupGuide.bridge)
+                if store.pairings?.targets.isEmpty == false || store.pairingsError != nil {
+                    Button("Reload list") { Task { await store.reloadPairings() } }
+                }
                 if let saveError {
                     Text(saveError).font(.callout).foregroundStyle(FleetPalette.stop).lineLimit(3).textSelection(.enabled)
                 }
@@ -59,34 +70,29 @@ struct AddWorkerSheet: View {
             Task { await store.reloadPairings() }
         }
         .onDisappear { store.pairingsWanted = false }
-        .task(id: target) { await runCheck() }
+        .task(id: selectedPairing) { await runCheck() }
     }
 
     // MARK: Pairings
 
     @ViewBuilder private var pairingList: some View {
-        if let list = store.pairings {
-            if !list.found || list.targets.isEmpty {
-                NoPairingsView(found: list.found, configPath: list.configPath) { Task { await store.reloadPairings() } }
-                    .padding(16)
-            } else {
-                List(selection: $target) {
-                    Section("Paired computers") {
-                        ForEach(list.targets) { pairing in
-                            PairingRow(pairing: pairing)
-                                .tag(pairing.target)
-                                .selectionDisabled(!pairing.usable || pairing.registeredAs != nil)
-                        }
-                    }
-                }
-                .listStyle(.sidebar)
-            }
-        } else if let error = store.pairingsError {
+        if let error = store.pairingsError {
             VStack(alignment: .leading, spacing: 10) {
                 NoticeLine(text: "Couldn't read Agent Bridge pairings: \(error)", symbol: "exclamationmark.triangle.fill", tint: FleetPalette.stop)
-                Button("Check again") { Task { await store.reloadPairings() } }
+                Link("Troubleshooting", destination: SetupGuide.troubleshooting)
             }
             .padding(16)
+        } else if let list = store.pairings {
+            List(selection: $target) {
+                Section("Paired computers") {
+                    ForEach(list.targets) { pairing in
+                        PairingRow(pairing: pairing)
+                            .tag(pairing.target)
+                            .selectionDisabled(!pairing.usable || pairing.registeredAs != nil)
+                    }
+                }
+            }
+            .listStyle(.sidebar)
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -95,10 +101,16 @@ struct AddWorkerSheet: View {
     // MARK: Form
 
     @ViewBuilder private var form: some View {
-        if let target, let pairing = store.pairings?.targets.first(where: { $0.target == target }) {
+        if let target, let pairing = selectedPairing {
             Form {
                 Section {
                     CheckResultView(pairing: pairing, check: check, checking: checking, error: checkError)
+                    if !checking, checkError != nil || check?.reachable == false || check?.health?.missingBaseTools?.isEmpty == false {
+                        HStack {
+                            Button("Check again") { Task { await runCheck() } }
+                            Link("Troubleshooting", destination: SetupGuide.troubleshooting)
+                        }
+                    }
                 }
                 Section {
                     TextField("Name", text: $name)
@@ -145,18 +157,23 @@ struct AddWorkerSheet: View {
         FleetValidation.workerNameProblem(name, existing: existingNames)
     }
 
+    private var selectedPairing: Pairing? {
+        guard store.pairingsError == nil else { return nil }
+        return store.pairings?.targets.first { $0.target == target && $0.usable && $0.registeredAs == nil }
+    }
+
     private var blocked: Bool {
         check?.dispatchingComputer == true || check?.sameAs != nil
     }
 
     private var canSave: Bool {
-        target != nil && checkedTarget == target && !saving && !checking && !blocked && store.configuration != nil
+        selectedPairing != nil && check != nil && checkedTarget == target && !saving && !checking && !blocked && store.configuration != nil
             && FleetValidation.workerNameProblem(name, existing: existingNames) == nil
             && FleetValidation.remoteRootProblem(remoteRoot) == nil
     }
 
     private func runCheck() async {
-        guard let target else { return }
+        guard let target = selectedPairing?.target else { return }
         checkVersion &+= 1
         let version = checkVersion
         checkedTarget = nil
@@ -172,7 +189,6 @@ struct AddWorkerSheet: View {
         } catch {
             guard !Task.isCancelled, version == checkVersion, self.target == target else { return }
             checkError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            checkedTarget = target
         }
     }
 
@@ -269,6 +285,10 @@ struct CheckResultView: View {
                         Label("Reached \(health.host ?? pairing.target) as \(health.user ?? "?")", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(FleetPalette.cleared)
                         Text(summary(health)).font(.caption).foregroundStyle(.secondary)
+                        if let missing = health.missingBaseTools, !missing.isEmpty {
+                            Text("Install on the ship, then check again: \(missing.joined(separator: ", "))")
+                                .font(.callout).foregroundStyle(FleetPalette.hold)
+                        }
                     }
                 }
             } else {
@@ -295,14 +315,14 @@ struct NoPairingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(found ? "No paired computers" : "Agent Bridge isn't set up").font(.headline)
-            Text(found ? "Pair one with Agent Bridge, then check again." : "Install Agent Bridge and pair a computer, then check again.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            CommandBlock(command: "agent-bridge pair")
-            Text("For a computer on another network, use its Tailscale address as the pairing's internet_host.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Text(FleetFormat.path(configPath)).font(.data(10)).foregroundStyle(.tertiary).textSelection(.enabled)
-            Button("Check again", action: retry)
+            HStack {
+                Text(found ? "No paired computers" : "No Agent Bridge setup found").font(.headline)
+                Spacer()
+                Button("Check again", action: retry)
+            }
+            Text(FleetFormat.path(configPath)).font(.data(11)).foregroundStyle(.secondary).textSelection(.enabled)
+            Divider()
+            PairingGuide()
         }
     }
 }

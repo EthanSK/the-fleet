@@ -383,16 +383,22 @@ struct NoWorkersView: View {
                     DeviceGlyph(kind: kind, size: 46).opacity(0.75)
                 }
             }
-            Text("Pair a computer with Agent Bridge, then add it here. The pairing keeps its address and key; The Fleet only stores how to use it.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
-                Button("Add ship") { store.sheet = .addWorker }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(store.serviceNeedsUpdate)
-                Text("Haven't paired one yet?").foregroundStyle(.secondary)
+            Text("Add your first ship").font(.nameplate(21, weight: .bold))
+            if let error = store.configurationError {
+                NoticeLine(text: error, tint: FleetPalette.stop)
+                Button("Reload ship settings") { Task { await store.reloadConfiguration() } }
+            } else if store.serviceNeedsUpdate {
+                Text("Update the service to add ships.")
+            } else {
+                Text("Choose another Mac or Linux computer to run builds and tests. Only this Mac needs The Fleet.")
+                HStack(spacing: 14) {
+                    Button("Add ship") { store.sheet = .addWorker }
+                        .buttonStyle(.borderedProminent)
+                    Link("Set up Agent Bridge", destination: SetupGuide.bridge)
+                }
+                Text("Already paired? Choose Add ship to use the existing connection.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
-            CommandBlock(command: "agent-bridge pair").frame(maxWidth: 360)
         }
         .padding(20)
         .frame(maxWidth: 620, alignment: .leading)

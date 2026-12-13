@@ -43,6 +43,10 @@ public struct FleetLocations: Sendable, Equatable {
     public let homeSource: HomeSource
     public let launchAgent: LaunchAgentInfo?
     public let core: CoreInstallation?
+    public let hasNode: Bool
+    public let hasCommand: Bool
+    public let hasPython: Bool
+    public let hasSSH: Bool
 
     public var socketPath: String { (home as NSString).appendingPathComponent("service.sock") }
     public var serviceLog: String { (home as NSString).appendingPathComponent("service.log") }
@@ -64,8 +68,20 @@ public struct FleetDiscovery: Sendable {
     public func locations(homeOverride: String?, nodeOverride: String?, scriptOverride: String?) -> FleetLocations {
         let agent = launchAgent()
         let (home, source) = resolveHome(override: homeOverride, launchAgent: agent)
+        let node = selectedNode(nodeOverride, agent)
+        let command = selectedCommand(scriptOverride, agent)
+        let paths = ServiceLauncher.searchPath(nodePath: node, base: environment)
+        func present(_ name: String) -> Bool {
+            paths.contains { folder in
+                // Apple's python3 stub offers to download developer tools on
+                // first use. Don't start it just to draw setup. — GPT-6.3 Astra
+                if name == "python3", folder == "/usr/bin", !ServiceLauncher.systemPythonAvailable { return false }
+                return isExecutable("\(folder)/\(name)")
+            }
+        }
         return FleetLocations(home: home, homeSource: source, launchAgent: agent,
-                              core: locateCore(nodeOverride: nodeOverride, scriptOverride: scriptOverride, launchAgent: agent))
+                              core: installation(node, command), hasNode: node != nil, hasCommand: command != nil,
+                              hasPython: present("python3"), hasSSH: present("ssh"))
     }
 
     public func launchAgent() -> LaunchAgentInfo? {
@@ -122,23 +138,30 @@ public struct FleetDiscovery: Sendable {
     }
 
     public func locateCore(nodeOverride: String?, scriptOverride: String?, launchAgent: LaunchAgentInfo?) -> CoreInstallation? {
-        let chosenNode = nodeOverride.map(expand).flatMap { $0.isEmpty ? nil : $0 }
-        func node(preferred: String?) -> String? {
-            if let chosenNode { return isExecutable(chosenNode) ? chosenNode : nil }
-            if let preferred, isExecutable(preferred) { return preferred }
-            return nodeCandidates().first(where: isExecutable)
+        installation(selectedNode(nodeOverride, launchAgent), selectedCommand(scriptOverride, launchAgent))
+    }
+
+    private func installation(_ node: String?, _ command: (script: String, source: String)?) -> CoreInstallation? {
+        guard let node, let command else { return nil }
+        return CoreInstallation(nodePath: node, scriptPath: command.script,
+                                version: Self.packageVersion(script: command.script), source: command.source)
+    }
+
+    private func selectedNode(_ override: String?, _ agent: LaunchAgentInfo?) -> String? {
+        if let path = override.map(expand), !path.isEmpty { return isExecutable(path) ? path : nil }
+        if let preferred = agent?.nodePath, isExecutable(preferred) { return preferred }
+        return nodeCandidates().first(where: isExecutable)
+    }
+
+    private func selectedCommand(_ override: String?, _ agent: LaunchAgentInfo?) -> (String, String)? {
+        if let path = override.map(expand), !path.isEmpty {
+            return Self.fleetScript(at: path).map { ($0, "Settings") }
         }
-        if let script = scriptOverride.map(expand), !script.isEmpty {
-            guard let resolved = Self.fleetScript(at: script), let nodePath = node(preferred: launchAgent?.nodePath) else { return nil }
-            return CoreInstallation(nodePath: nodePath, scriptPath: resolved, version: Self.packageVersion(script: resolved), source: "Settings")
+        if let path = agent?.scriptPath, let script = Self.fleetScript(at: path) {
+            return (script, "Login service")
         }
-        if let script = launchAgent?.scriptPath, let resolved = Self.fleetScript(at: script), let nodePath = node(preferred: launchAgent?.nodePath) {
-            return CoreInstallation(nodePath: nodePath, scriptPath: resolved, version: Self.packageVersion(script: resolved), source: "Login service")
-        }
-        for candidate in commandCandidates() {
-            if let resolved = Self.fleetScript(at: candidate), let nodePath = node(preferred: nil) {
-                return CoreInstallation(nodePath: nodePath, scriptPath: resolved, version: Self.packageVersion(script: resolved), source: "Installed command")
-            }
+        for path in commandCandidates() {
+            if let script = Self.fleetScript(at: path) { return (script, "Installed command") }
         }
         return nil
     }
@@ -148,7 +171,7 @@ public struct FleetDiscovery: Sendable {
     }
 
     func commandCandidates() -> [String] {
-        unique(pathDirectories + ["\(userHome)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(userHome)/bin"]).map { "\($0)/the-fleet" }
+        unique(pathDirectories + ["\(userHome)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(userHome)/bin"] + nodeCandidates().map { ($0 as NSString).deletingLastPathComponent }).map { "\($0)/the-fleet" }
     }
 
     /// Common Node installs, newest nvm version first.

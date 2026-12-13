@@ -69,6 +69,25 @@ cp "${BIN_PATH}/TheFleet" "${APP_DIR}/Contents/MacOS/TheFleet"
 cp "${WORK_DIR}/AppIcon.icns" "${APP_DIR}/Contents/Resources/AppIcon.icns"
 cp "${DESKTOP_DIR}"/Sources/FleetUI/Artwork/*.png "${APP_DIR}/Contents/Resources/"
 cp "${DESKTOP_DIR}/Sources/FleetUI/Artwork/Ocean.mp4" "${APP_DIR}/Contents/Resources/"
+# Include the runtime from this exact checkout. Never package local state,
+# dependencies, caches, tests or links to files outside it. — GPT-6.3 Astra
+python3 - "${REPO_ROOT}" "${APP_DIR}/Contents/Resources/FleetCommand" <<'PY'
+from pathlib import Path
+import shutil, sys
+root, target = map(Path, sys.argv[1:])
+target.mkdir()
+for name in ("package.json", "LICENSE", "LICENSING.md"):
+    shutil.copyfile(root / name, target / name)
+for folder, extensions in (("bin", {".js", ".py", ".ts"}), ("src", {".ts"}), ("remote", {".py", ".sh"})):
+    for path in (root / folder).rglob("*"):
+        relative = path.relative_to(root)
+        if path.suffix not in extensions or any(part.startswith(".") for part in relative.parts):
+            continue
+        if path.resolve() != root.resolve() / relative or not path.is_file():
+            raise SystemExit(f"Expected a regular source file: {relative}")
+        (target / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target / relative)
+PY
 cp "${DESKTOP_DIR}/Resources/Info.plist" "${APP_DIR}/Contents/Info.plist"
 cp "${REPO_ROOT}/LICENSE" "${APP_DIR}/Contents/Resources/LICENSE"
 plutil -replace CFBundleShortVersionString -string "${VERSION}" "${APP_DIR}/Contents/Info.plist"
@@ -115,6 +134,6 @@ cat <<EOF
 Nothing was installed or started. The app is a client of the shared The Fleet
 service: it finds the service's folder and command through the login service
 (the-fleet service install), an installed the-fleet command, or its Settings.
-Runtime needs on this Mac: Node 22.18+, Python 3 and SSH, with The Fleet
-installed from its source folder (npm ci && npm link).
+On a new Mac, install Node 22.18+ and Python 3, then open The Fleet.
+Choose Install and start to install the included command for this account.
 EOF

@@ -12,16 +12,30 @@ public enum ServiceLauncher {
         public var errorDescription: String? { message }
     }
 
-    /// The environment for the CLI: the app's own, plus Node's folder and the
-    /// standard tool folders on PATH, and the chosen state folder.
-    public static func environment(for core: CoreInstallation, home: String, base: [String: String]) -> [String: String] {
-        var environment = base
-        let nodeDirectory = (core.nodePath as NSString).deletingLastPathComponent
+    /// Match setup checks to the service launched from the Dock. — GPT-6.3 Astra
+    static func searchPath(nodePath: String?, base: [String: String]) -> [String] {
+        let nodeDirectories = nodePath.map { [($0 as NSString).deletingLastPathComponent] } ?? []
         let existing = (base["PATH"] ?? "").split(separator: ":").map(String.init)
         var seen = Set<String>()
-        environment["PATH"] = ([nodeDirectory] + existing + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+        // Finder puts Apple's python3 installer stub before python.org and
+        // Homebrew. Prefer the actual interpreter when developer tools are absent.
+        var paths = existing + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+        if !systemPythonAvailable {
+            paths.removeAll { $0 == "/usr/bin" }
+            paths.append("/usr/bin")
+        }
+        return (nodeDirectories + paths)
             .filter { !$0.isEmpty && seen.insert($0).inserted }
-            .joined(separator: ":")
+    }
+
+    static var systemPythonAvailable: Bool {
+        ["/var/db/xcode_select_link", "/Library/Developer/CommandLineTools", "/Applications/Xcode.app/Contents/Developer"]
+            .contains { FileManager.default.isExecutableFile(atPath: $0 + "/usr/bin/python3") }
+    }
+
+    public static func environment(for core: CoreInstallation, home: String, base: [String: String]) -> [String: String] {
+        var environment = base
+        environment["PATH"] = searchPath(nodePath: core.nodePath, base: base).joined(separator: ":")
         environment["THE_FLEET_HOME"] = home
         return environment
     }

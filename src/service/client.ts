@@ -58,10 +58,11 @@ export async function ensureService(paths: StatePaths): Promise<StatePaths> {
   const child = spawn('python3', [lockProgram, '--log', process.execPath, bin, 'service', 'serve'], {
     detached: true, stdio: 'ignore', env: { ...process.env, THE_FLEET_HOME: paths.home },
   });
-  let spawnError: Error | undefined;
+  let spawnError: NodeJS.ErrnoException | undefined;
   child.on('error', (error) => { spawnError = error; }); child.unref();
   for (let i = 0; i < 100; i++) {
     await new Promise((done) => setTimeout(done, 100));
+    if (spawnError?.code === 'ENOENT') throw new Error('Python 3 is required to start The Fleet. Install it and check "python3 --version" in this account. See https://ethansk.github.io/the-fleet/#command');
     if (spawnError) throw spawnError;
     paths = resolveStatePaths({ ...process.env, THE_FLEET_HOME: paths.home });
     if (await health(paths)) return paths;

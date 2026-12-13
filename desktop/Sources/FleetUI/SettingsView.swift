@@ -92,8 +92,12 @@ struct ServiceSettings: View {
                     LabeledContent("Configuration") { Text(FleetFormat.path(agent.plistPath)).font(.data(11)).textSelection(.enabled) }
                 } else {
                     LabeledContent("Login service", value: "Not installed")
-                    Text("Install the login service from Terminal, then load it with the command it prints:").font(.callout)
-                    CommandBlock(command: "the-fleet service install")
+                    Text("Optional. The Fleet can start the service when needed. To start it at login, run this in Terminal and follow the instructions it prints.").font(.callout)
+                    if store.locations.hasCommand {
+                        CommandBlock(command: "the-fleet service install")
+                    } else {
+                        Link("Setup guide", destination: SetupGuide.start)
+                    }
                 }
             } header: {
                 Text("Login")
@@ -149,7 +153,7 @@ struct LocationSettings: View {
                 if let core = store.locations.core {
                     Text("Found \(core.version.map { "version \($0)" } ?? "it") · \(core.source)").font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text("Not found. Install The Fleet with npm ci && npm link in its source folder, or choose its bin/the-fleet.js.")
+                    Text(!store.locations.hasNode ? "Node.js not found. Choose the node executable or install Node.js 22.18 or later." : "Command not found. Choose bin/the-fleet.js or clear this path to use the command included with the app.")
                         .font(.caption).foregroundStyle(FleetPalette.hold)
                 }
                 Button("Find again") { store.applyLocations() }

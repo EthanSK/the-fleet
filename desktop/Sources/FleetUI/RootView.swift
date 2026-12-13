@@ -197,15 +197,12 @@ struct ServiceDownView: View {
     var body: some View {
         FleetScroll {
             VStack(alignment: .leading, spacing: 18) {
-                Image(systemName: "antenna.radiowaves.left.and.right.slash")
-                    .font(.system(size: 34, weight: .light))
-                    .foregroundStyle(.secondary)
-                Text(problem == nil ? "The Fleet isn't running" : "Can't reach The Fleet")
-                    .font(.nameplate(24))
-                Text(problem ?? "Start the shared service to see your ships and their work.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let core = store.locations.core {
+                if let problem {
+                    Text("Can't reach The Fleet").font(.nameplate(24))
+                    Text(problem).foregroundStyle(.secondary).textSelection(.enabled)
+                } else if let core = store.locations.core, store.locations.hasPython, store.locations.hasSSH {
+                    Text("The Fleet isn’t running").font(.nameplate(24))
+                    Text("Start the shared service to see your ships and their work.")
                     HStack(spacing: 12) {
                         Button {
                             Task { await store.startService() }
@@ -221,19 +218,28 @@ struct ServiceDownView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    VStack(alignment: .leading, spacing: 8) {
-                        NoticeLine(text: "The Fleet's command wasn't found. Install it from its source folder:")
-                        CommandBlock(command: "npm ci && npm link")
-                        Text("Or choose its location in Settings.").font(.callout).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: 520, alignment: .leading)
+                    MacSetup(store: store)
+                }
+                if store.isStartingService && store.locations.core == nil {
+                    ProgressView().controlSize(.small)
                 }
                 if let error = store.serviceStartError {
                     NoticeLine(text: error, symbol: "xmark.octagon.fill", tint: FleetPalette.stop)
                         .textSelection(.enabled)
                         .frame(maxWidth: 560, alignment: .leading)
                 }
-                SettingsLink { Text("Settings…") }
+                HStack(spacing: 14) {
+                    Button("Check again") {
+                        store.applyLocations()
+                        Task { await store.refreshHealth() }
+                    }
+                    .disabled(store.isStartingService)
+                    SettingsLink { Text("Settings…") }
+                    Link("Setup guide", destination: SetupGuide.start)
+                }
+                if store.serviceStartError != nil || problem != nil {
+                    Link("Troubleshooting", destination: SetupGuide.troubleshooting)
+                }
                 Divider().frame(maxWidth: 520)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Every app, agent and the command line share this one service. Quitting this app never stops it or its jobs.")
@@ -243,8 +249,9 @@ struct ServiceDownView: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: 520, alignment: .leading)
             }
-            .padding(40)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 570, alignment: .leading)
+            .padding(28)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 }

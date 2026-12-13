@@ -25,7 +25,7 @@ let package = Package(
         .target(name: "FleetUI", dependencies: ["FleetKit", .product(name: "Sparkle", package: "Sparkle")], path: "Sources/FleetUI",
                 resources: [.process("Artwork")]),
 
-        .executableTarget(name: "TheFleet", dependencies: ["FleetUI"], path: "Sources/TheFleet",
+        .executableTarget(name: "TheFleet", dependencies: ["FleetUI", "FleetKit"], path: "Sources/TheFleet",
                           linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
 
         // Exports the canonical transparent PNG at every macOS .iconset size.

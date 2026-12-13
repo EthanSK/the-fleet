@@ -33,6 +33,69 @@ final class DiscoveryTests: XCTestCase {
         return package.appendingPathComponent("bin/the-fleet.js").path
     }
 
+    private func bundledCommand() throws -> URL {
+        _ = try makePackage("The Fleet.app/Contents/Resources/FleetCommand")
+        let package = root.appendingPathComponent("The Fleet.app/Contents/Resources/FleetCommand")
+        for name in ["bin/service-lock.py", "src/service/client.ts", "remote/supervisor.sh"] {
+            let file = package.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("fixture".utf8).write(to: file)
+        }
+        return package
+    }
+
+    func testCleanInstallHasAnIndependentCommandAndPreservesPrivateState() throws {
+        let source = try bundledCommand()
+        let config = root.appendingPathComponent(".agent-bridge/config")
+        try FileManager.default.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("unchanged".utf8).write(to: config)
+        try CommandInstall.install(from: source, userHome: root.path)
+        try FileManager.default.removeItem(at: source)
+        let link = root.appendingPathComponent(".local/bin/the-fleet")
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: link.path))
+        let script = try XCTUnwrap(FleetDiscovery.fleetScript(at: link.path))
+        XCTAssertTrue(CommandInstall.isComplete(URL(fileURLWithPath: script).deletingLastPathComponent().deletingLastPathComponent()))
+        XCTAssertEqual(try String(contentsOf: config, encoding: .utf8), "unchanged")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".the-fleet").path))
+    }
+
+    func testInstallRefusesIncompleteOrOccupiedDestinationsAndRemovesItsOwnCopy() throws {
+        let package = try bundledCommand()
+        XCTAssertThrowsError(try CommandInstall.install(from: root, userHome: root.path))
+        let link = root.appendingPathComponent(".local/bin/the-fleet")
+        try makeExecutable(".local/bin/the-fleet")
+        XCTAssertThrowsError(try CommandInstall.install(from: package, userHome: root.path))
+        XCTAssertEqual(try String(contentsOf: link, encoding: .utf8), "#!/bin/sh\n")
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "absent")
+        XCTAssertThrowsError(try CommandInstall.install(from: package, userHome: root.path))
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), "absent")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(".local/share/the-fleet/desktop").path), [])
+    }
+
+    func testMissingNodeAndMissingCommandAreSeparateProblems() throws {
+        let command = try makePackage("repo")
+        let discovery = FleetDiscovery(userHome: root.path, environment: [:])
+        let nodeMissing = discovery.locations(homeOverride: nil, nodeOverride: root.path + "/absent", scriptOverride: command)
+        XCTAssertTrue(nodeMissing.hasCommand)
+        XCTAssertFalse(nodeMissing.hasNode)
+        XCTAssertNil(nodeMissing.core)
+        try makeExecutable("bin/node")
+        let commandMissing = discovery.locations(homeOverride: nil, nodeOverride: root.path + "/bin/node", scriptOverride: root.path + "/missing")
+        XCTAssertTrue(commandMissing.hasNode)
+        XCTAssertFalse(commandMissing.hasCommand)
+        XCTAssertNil(commandMissing.core)
+    }
+
+    func testDockSearchIncludesCommandsInstalledNextToNvmNode() throws {
+        let script = try makePackage("repo")
+        try makeExecutable(".nvm/versions/node/v24.0.0/bin/node")
+        let link = root.appendingPathComponent(".nvm/versions/node/v24.0.0/bin/the-fleet")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: script)
+        let discovery = FleetDiscovery(userHome: root.path, environment: ["PATH": "/usr/bin:/bin"])
+        XCTAssertTrue(discovery.commandCandidates().contains(link.path))
+    }
+
     func testReadsTheLoginServiceTheCLIWrites() {
         let plist: [String: Any] = [
             "Label": "org.the-fleet.service",

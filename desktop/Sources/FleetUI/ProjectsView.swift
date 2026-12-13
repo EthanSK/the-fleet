@@ -119,10 +119,10 @@ struct NoProjectsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("No projects registered").font(.nameplate(18))
-            Text("A project registers its the-fleet.json, which names the files to send, the command, its time limit and how to tell it passed. Register one from Terminal:")
+            Text("Save your project’s files and test command in the-fleet.json. In Terminal, open the project folder and run this command.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            CommandBlock(command: "the-fleet register /path/to/project/the-fleet.json --source /path/to/project")
-            Text("Agents can also send one-time requests without registering anything.").font(.caption).foregroundStyle(.secondary)
+            CommandBlock(command: "the-fleet register the-fleet.json --source .")
+            Link("Set up a project or try a one-time job", destination: SetupGuide.run)
         }
         .padding(20)
         .frame(maxWidth: 640, alignment: .leading)

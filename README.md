@@ -23,22 +23,46 @@ Former name: Fleet Runner. The `fleet-runner` command is a compatibility alias.
 
 [Download the macOS app](https://github.com/EthanSK/the-fleet/releases/latest/download/The-Fleet-macOS-universal.zip) · [Source and releases](https://github.com/EthanSK/the-fleet/releases)
 
-The universal download supports Apple silicon and Intel Macs running macOS 14 or newer. Install the
-shared command first, then unzip the app and move it to Applications:
+**New here?** Follow the [two-computer setup guide](https://ethansk.github.io/the-fleet/#setup).
+Already paired through Agent Bridge? [Check the connection and add the ship](https://ethansk.github.io/the-fleet/#add).
+If the ship is already listed, [try a job](https://ethansk.github.io/the-fleet/#run).
+
+On an Intel or Apple silicon Mac running macOS 14 or newer, unzip the download,
+move The Fleet to Applications and open it. The first screen checks for [Node.js](https://nodejs.org/en/download)
+(use a current LTS version, 22.18 or later), [Python 3](https://www.python.org/downloads/macos/) and SSH.
+Install missing tools, then choose **Check again**. Choose **Install and start**
+to install the included command for this account. You can skip Git and npm for this installation.
+If the command is already installed, choose **Start The Fleet** if prompted.
+An existing service connects automatically.
+
+For Terminal access, run `export PATH="$HOME/.local/bin:$PATH"` and check
+`the-fleet --version`. To keep that search path in new terminals, add the export
+once to your shell profile (for example `~/.zshrc` for interactive zsh).
+The app and command share a private service and the same list of ships.
+
+### Command-line installation
+
+On Linux, or to use only Terminal on a Mac, install Git, a current Node.js LTS
+(22.18 or later), Python 3 and the OpenSSH client. Keep the checkout where you
+want the command to live. For a new installation, run the following from its parent folder.
 
 ```sh
-git clone https://github.com/EthanSK/the-fleet.git
-cd the-fleet
-npm ci
-npm link
+git clone https://github.com/EthanSK/the-fleet.git &&
+mkdir -p "$HOME/.local/bin" &&
+ln -s "$PWD/the-fleet/bin/the-fleet.js" "$HOME/.local/bin/the-fleet"
+export PATH="$HOME/.local/bin:$PATH"
 the-fleet --version
 ```
 
-The app and command use one local service. Set up your own ship pairings and
-private inventory using the guide below; no personal machines or keys are
-included. A ship needs the tools its jobs use, not a running copy of this app.
+The command runs directly from source using Node’s built-in TypeScript support.
+Only development and type checking need `npm ci`. [Pair your first ship](#install-and-pair-ships).
 
-The download is signed with Developer ID and notarized by Apple. The app checks for updates daily while open, downloads them automatically by default, and uses Sparkle's standard signed-update dialogs. Use **The Fleet → Check for Updates…** or **Settings → Updates** to check now or change automatic checks and downloads. App updates leave the shared service and its jobs running; updating the separate command remains a source installation step. No App Store or package-manager release is provided. The existing [No-Sale license](LICENSE)
+### Updates
+
+The download is signed with Developer ID and notarized by Apple. The app checks for updates daily while open, downloads them automatically by default, and uses Sparkle's standard signed-update dialogs. Use **The Fleet → Check for Updates…** or **Settings → Updates** to check now or change automatic checks and downloads. App updates leave the shared service and its jobs running. The app never replaces an installed command.
+For a source installation, update the checkout when idle. For an app-installed command, the link in `~/.local/bin` points to a private copy in `~/.local/share/the-fleet/desktop`. To update that copy, wait for jobs and reservations to finish, stop the idle service, move only that installer-created link aside for rollback and reopen the updated app. Choose **Install and start**. Keep the old copy until the new version is verified.
+
+No App Store or package-manager release is provided. The existing [No-Sale license](LICENSE)
 permits internal use and free redistribution; selling the covered software
 requires a separate license.
 
@@ -80,9 +104,62 @@ flowchart LR
 
 ## Install and pair ships
 
-Requires Node 22.18+, Python 3 and SSH on the controller. Ships need Bash,
-Python 3, tar and the tools their jobs use. The supervisor supports macOS and
-Linux; each actual ship/toolchain still needs qualification.
+1. **On both computers**, use accounts you trust. Follow [Pair with Agent Bridge](https://ethansk.github.io/the-fleet/#pair) for the minimal command, SSH setup and two pairing commands. Each computer authorizes the other account’s SSH key. Verify the account, address and key with the other owner. Keep pairing tokens and keys private. Agent Bridge can also update local assistant instructions. Coding agents and the MCP extension are optional.
+2. **On the ship**, use macOS or Linux with SSH access, Bash, a current Python 3 (3.9 or newer for recovery), tar, SHA-256 tools and standard utilities including `pgrep`, `mkfifo`, `tee`, `find` and `du`. On minimal Linux installs, check OpenSSH server, procps, coreutils and findutils. Install your project’s tools in the ship account’s noninteractive PATH. Only profiles using rsync need it on both ends. A ship needs no Fleet installation.
+3. **On your computer**, run `agent-bridge list`, then `agent-bridge run MyShip hostname` using the exact paired name in place of `MyShip`. Check the hostname. Use **Add ship** in the app or run the first command below once. The example uses `desk` as the short Fleet name. Skip registration if the ship already appears.
+
+```sh
+the-fleet machine add desk --bridge-target MyShip --default
+the-fleet doctor --machine desk
+the-fleet state --fresh
+```
+
+**Doctor found no blocking problems** confirms the basic connection and tools.
+Availability also depends on current jobs, capacity and your project's requirements.
+[Preview and run a one-file example](https://ethansk.github.io/the-fleet/#run) before trying a full build.
+
+### Troubleshooting
+
+| What you see | What to check |
+| --- | --- |
+| Command not found | Run `export PATH="$HOME/.local/bin:$PATH"`, then `command -v the-fleet` and `command -v agent-bridge`. Run the missing tool’s install step only. If the command path is occupied, inspect the existing link first. |
+| App can’t find a tool or start the service | Check `node --version` and `python3 --version`. In Settings → Locations check the command, Node and service folder. Use **Check again**. Inspect `service.log` in that folder for startup errors. |
+| Nothing in Add ship | Run `agent-bridge list` as the same user. Check the config path shown in the app, normally `~/.agent-bridge/config`. If missing, [finish pairing](https://ethansk.github.io/the-fleet/#pair) on both computers. Choose **Check again** or **Reload list**. An already registered computer appears in the sidebar. |
+| SSH timed out or permission denied | Keep the ship awake. Check Remote Login or sshd, the allowed user, address, key and network. Compare the SSH host fingerprint directly with the ship owner. A changed key needs investigation. Retry the hostname check first. |
+| Reached, but tools missing | Use `agent-bridge run MyShip "command -v python3"` with the missing tool’s name. Install it on the ship or add its directory to that ship’s PATH in settings. Check again with `the-fleet doctor --machine desk`. |
+| Busy or reserved | Look in Work and check `the-fleet state --fresh`. A connected ship may have no free slots. Wait for its work to finish or use another eligible ship. |
+
+### Different networks
+
+For machines on different networks, install and sign in to the same trusted [Tailscale network](https://tailscale.com/download) on each.
+After pairing, run `agent-bridge config MyShip --internet-host YOUR_TAILSCALE_NAME` on the sending computer to set the pairing's `internet_host` to the stable tailnet IP or DNS name. This route
+takes precedence over the LAN route. Enable the ship's normal SSH service and
+pair it using an authorized SSH key. For a dedicated unattended ship, its owner
+can disable device-key expiry in Tailscale's admin console; this is separate from
+SSH-key authorization. Do not store Tailscale login tokens in project files. See the official [key-expiry guide](https://tailscale.com/kb/1028/key-expiry) and [MagicDNS guide](https://tailscale.com/docs/features/magicdns).
+
+### Service and pairing settings
+
+Agent Bridge owns host/user/SSH-key paths in its pairing config. The Fleet's
+private `~/.the-fleet/machines.json` owns ship limits, aliases, tool PATH and
+remote scratch root. One physical ship must use one scratch root. Never copy
+private keys into a repository. SSH remembers new host identities and refuses
+changed host keys; verify a new ship's fingerprint through a trusted channel.
+
+The CLI auto-starts the local service. On macOS, `the-fleet service install`
+writes an optional per-user LaunchAgent and prints its load command. It starts
+at login and restarts after failure; it does not require administrator access.
+On Linux, a user service can run:
+`python3 /path/to/bin/service-lock.py /path/to/node /path/to/bin/the-fleet.js service serve`.
+Set `THE_FLEET_HOME` consistently for all clients and the service to share one
+installation. Legacy `FLEET_RUNNER_HOME` is also accepted. Different explicit
+homes are independent installations, not a global scheduler.
+
+`the-fleet <command> --help` (or `-h`) displays usage without starting or
+contacting the service, reserving a ship or executing the command. Help after
+the `--` separator belongs to the profile command and is passed through normally.
+
+### Ship internals
 
 Process owners use a platform start identity. On Linux this combines the
 kernel's process start ticks with the boot ID, so wall-clock corrections do
@@ -102,45 +179,9 @@ older jobs and macOS keep their existing `job/tmp` behavior. Like other system
 temporary files, these Linux files may disappear on reboot or OS temp cleanup;
 durable reports still belong in declared artifacts.
 
-```sh
-npm ci
-npm link
-the-fleet --version
-agent-bridge pair                  # follow Agent Bridge's pairing prompts
-the-fleet machine add worker --bridge-target MyWorker --default
-the-fleet state --fresh
-the-fleet doctor --machine worker
-```
-
-Agent Bridge owns host/user/SSH-key paths in its pairing config. The Fleet's
-private `~/.the-fleet/machines.json` owns ship limits, aliases, tool PATH and
-remote scratch root. One physical ship must use one scratch root. Never copy
-private keys into a repository. SSH remembers new host identities and refuses
-changed host keys; verify a new ship's fingerprint through a trusted channel.
-
-For machines on different networks, install and sign in to Tailscale on each.
-Set the pairing's `internet_host` to the stable tailnet IP or DNS name. This route
-takes precedence over the LAN route. Enable the ship's normal SSH service and
-pair it using an authorized SSH key. For a dedicated unattended ship, its owner
-can disable device-key expiry in Tailscale's admin console; this is separate from
-SSH-key authorization. Do not store Tailscale login tokens in project files. See the official [key-expiry guide](https://tailscale.com/kb/1028/key-expiry) and [MagicDNS guide](https://tailscale.com/docs/features/magicdns).
-
-The CLI auto-starts the local service. On macOS, `the-fleet service install`
-writes an optional per-user LaunchAgent and prints its load command. It starts
-at login and restarts after failure; it does not require administrator access.
-On Linux, a user service can run:
-`python3 /path/to/bin/service-lock.py /path/to/node /path/to/bin/the-fleet.js service serve`.
-Set `THE_FLEET_HOME` consistently for all clients and the service to share one
-installation. Legacy `FLEET_RUNNER_HOME` is also accepted. Different explicit
-homes are independent installations, not a global scheduler.
-
-`the-fleet <command> --help` (or `-h`) displays usage without starting or
-contacting the service, reserving a ship or executing the command. Help after
-the `--` separator belongs to the profile command and is passed through normally.
-
 ## Agent Bridge extension
 
-Agent Bridge's `extensions/the-fleet` documents installation. Its CLI delegates
+[Agent Bridge’s optional Fleet extension](https://github.com/EthanSK/agent-bridge/tree/main/extensions/the-fleet) documents installation. Its CLI delegates
 `agent-bridge fleet ...` to this package. Its MCP server exposes
 `bridge_fleet_state` and `bridge_fleet`; the latter submits jobs, polls operations,
 cancels jobs and manages reservations. Set `THE_FLEET_BIN` in Agent Bridge's
@@ -153,6 +194,27 @@ A recipe is simply saved job details: which source files, command, preparation,
 limits and success evidence to use again. It is optional, and it is not a cached
 answer. Every run reads current source, checks the ship and produces a receipt.
 Saving a profile avoids repeatedly spelling out a complicated test command.
+
+For a saved example, put this `the-fleet.json` in an empty directory. Run
+`the-fleet register the-fleet.json --source .` there, then open **Projects**
+and run **hello-fleet → check**. The ship receives only the manifest and prints
+its hostname. For your own project change the ID, selected files and command.
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "hello-fleet",
+  "sync": { "include": ["the-fleet.json"] },
+  "profiles": {
+    "check": {
+      "description": "Show the ship’s hostname",
+      "kind": "check",
+      "argv": ["hostname"],
+      "timeoutMinutes": 1
+    }
+  }
+}
+```
 
 For a one-time request, write JSON (or pipe it on stdin):
 
@@ -782,8 +844,8 @@ The script compiles with SwiftPM, exports the transparent ship artwork from
 signs the bundle (ad-hoc unless `CODE_SIGN_IDENTITY` is set) and installs
 nothing. `THE_FLEET_APP_BUILD_DIR` and `THE_FLEET_SWIFT_SCRATCH_PATH` move its
 output. Building needs Xcode 16 or newer (Swift 6 toolchain) on macOS 14 or
-newer. At runtime the app needs The Fleet installed on the same Mac (Node 22.18+,
-Python 3, SSH); copy the app to /Applications yourself. Packaging also creates
+newer. The app includes the command sources in Contents/Resources/FleetCommand.
+It can install those for the current account. Node 22.18+, Python 3 and SSH are required. Packaging also creates
 `The Fleet.app.zip`, preserving the bundle and executable permissions. The
 `desktop-package` profile returns that ZIP through The Fleet with its hash
 verified, so a ship build can be installed on the coordinating Mac.

@@ -83,6 +83,9 @@ struct WorkerDetailView: View {
                     }
                 }
                 Label(worker.subtitle, systemImage: worker.kind.symbolName).foregroundStyle(.secondary)
+                if worker.status.condition == .unreachable || worker.status.condition == .unavailable {
+                    Link("Check SSH and ship requirements", destination: SetupGuide.troubleshooting)
+                }
                 let chips = identityChips(worker)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {

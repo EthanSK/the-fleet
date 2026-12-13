@@ -80,6 +80,42 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(store.serviceStartError)
     }
 
+    func testFirstRunDetectsAnExistingServiceBeforeWritingAnything() async {
+        let api = FakeFleetAPI()
+        let store = makeStore(api, core: false)
+        await store.refreshHealth()
+        XCTAssertEqual(store.connection, .notRunning)
+        api.setHealth(version: "9.9.9")
+        await store.installAndStart(from: root)
+        XCTAssertTrue(store.connection.isConnected)
+        XCTAssertFalse(store.isStartingService)
+        XCTAssertNil(store.serviceStartError)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".local").path))
+    }
+
+    func testRecheckFindsACommandInstalledWhileTheAppWasOpen() async throws {
+        let api = FakeFleetAPI()
+        let store = makeStore(api, core: false, launcher: { _, _ in
+            api.setHealth(version: "9.9.9")
+            return "{}"
+        })
+        await store.refreshHealth()
+        XCTAssertNil(store.locations.core)
+        try FileManager.default.copyItem(at: root.appendingPathComponent("core"), to: root.appendingPathComponent("missing"))
+        await store.startService()
+        XCTAssertTrue(store.connection.isConnected)
+        XCTAssertEqual(store.locations.core?.source, "Settings")
+    }
+
+    func testAFirstRunNeverReplacesAnExplicitBrokenPath() async {
+        let store = makeStore(FakeFleetAPI(), core: false)
+        await store.refreshHealth()
+        await store.installAndStart(from: root)
+        XCTAssertEqual(store.connection, .notRunning)
+        XCTAssertNotNil(store.serviceStartError)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".local").path))
+    }
+
     func testWithoutTheCLINothingIsStartedAndTheProblemIsNamed() async {
         let launched = Flag()
         let store = makeStore(FakeFleetAPI(), core: false, launcher: { _, _ in launched.set(); return "" })

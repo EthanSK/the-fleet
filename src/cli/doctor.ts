@@ -11,7 +11,7 @@
 
 import { existsSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { listRegistrations, loadMachines, loadProject, selectMachine } from '../registry.ts';
+import { FIRST_SHIP, listRegistrations, loadMachines, loadProject, selectMachine } from '../registry.ts';
 import { evaluatePreflight, describeLock, formatGiB, usableSwapBytes, type PreflightReport } from '../run/preflight.ts';
 import { fetchPreflight } from '../run/remoteChecks.ts';
 import type { Machine } from '../schema/machines.ts';
@@ -46,7 +46,7 @@ export async function doctorCommand(context: CliContext, argv: readonly string[]
   const args = parseArgs(argv, { values: ['machine', 'project'] });
   const report = new Report(context);
 
-  report.section('This Mac');
+  report.section('This computer');
   const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
   report.line(major > 22 || (major === 22 && minor >= 18) ? 'ok' : 'fail', `Node ${process.versions.node} (needs 22.18+ to run TypeScript directly)`);
   const ssh = spawnSync('ssh', ['-V'], { encoding: 'utf8' });
@@ -55,7 +55,7 @@ export async function doctorCommand(context: CliContext, argv: readonly string[]
 
   const registry = loadMachines(context.paths);
   if (registry.machines.length === 0) {
-    report.line('fail', 'No fleet machines registered. Add one with: fleet-runner machine add <id> --bridge-target <name>');
+    report.line('fail', FIRST_SHIP);
     return 3;
   }
   const projectId = single(args, 'project');

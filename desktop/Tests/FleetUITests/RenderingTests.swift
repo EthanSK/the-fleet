@@ -319,6 +319,8 @@ final class RenderingTests: XCTestCase {
             XCTAssertTrue(CGImageDestinationFinalize(destination))
         }
         for scheme in [ColorScheme.light, .dark] {
+            try write(MacSetup(store: store, bundledCommand: URL(fileURLWithPath: "/fixture")).frame(width: 440), "setup", scheme: scheme)
+            try write(NoPairingsView(found: false, configPath: "~/.agent-bridge/config", retry: {}).frame(width: 568), "pair", scheme: scheme)
             try write(board, "faceplates", scheme: scheme)
             try write(capacities, "capacity", scheme: scheme)
             try write(WorkerDetailView(store: store, workerID: "desk").frame(width: 980), "worker-detail", scheme: scheme)
@@ -334,6 +336,10 @@ final class RenderingTests: XCTestCase {
         _ = render(ServiceDownView(store: store, problem: "Another program owns The Fleet's socket."), width: 700, scheme: .dark)
         _ = render(OutdatedServiceBanner(), width: 700, scheme: .light)
         _ = render(NoPairingsView(found: false, configPath: "/tmp/config", retry: {}), width: 300, scheme: .dark)
+        for scheme in [ColorScheme.light, .dark] {
+            _ = try XCTUnwrap(render(MacSetup(store: store, bundledCommand: URL(fileURLWithPath: "/fixture")), width: 440, scheme: scheme))
+            _ = try XCTUnwrap(render(NoPairingsView(found: true, configPath: "/tmp/config", retry: {}), width: 568, scheme: scheme))
+        }
         _ = render(NoProjectsView(), width: 640, scheme: .light)
         _ = render(FleetHelpView(), width: 680, scheme: .dark)
         _ = render(LocationSettings(store: store, preferences: store.preferences).frame(height: 550), width: 600, scheme: .light)

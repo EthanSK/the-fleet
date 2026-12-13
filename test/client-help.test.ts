@@ -131,3 +131,26 @@ test('the internal command dispatcher also stops before executing subcommand hel
     assert.equal(existsSync(f.paths.home), false);
   } finally { f.cleanup(); }
 });
+
+test('the first ship instructions work without a registration or a service', async () => {
+  for (const command of ['machines', 'doctor']) {
+    const f = testEnvironment();
+    try {
+      assert.equal(await main([command], f.context), command === 'machines' ? 0 : 3);
+      assert.match(f.stdout.text, /agent-bridge list/);
+      assert.match(f.stdout.text, /the-fleet machine add desk --bridge-target MyShip --default/);
+      assert.match(f.stdout.text, /the-fleet\/#pair/);
+      assert.equal(existsSync(f.paths.home), false);
+    } finally { f.cleanup(); }
+  }
+});
+
+test('missing Python explains how to start the service', async () => {
+  const root = mkdtempSync('/tmp/fleet-no-python-');
+  try {
+    const result = await run(['service', 'status'], join(root, 'home'), cli, { PATH: root, HOME: root });
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /python3 --version/);
+    assert.equal(existsSync(join(root, 'home', 'service.sock')), false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

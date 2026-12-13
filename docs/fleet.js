@@ -13,7 +13,31 @@ for (const job of jobs) {
 // A deep link should also reveal instructions the visitor previously collapsed. — GPT-6.3 Astra
 function revealStep() {
   const step = document.getElementById(location.hash.slice(1));
-  if (step instanceof HTMLDetailsElement) step.open = true;
+  if (step instanceof HTMLDetailsElement) {
+    step.open = true;
+    step.scrollIntoView({ block: 'start' });
+  }
 }
 addEventListener('hashchange', revealStep);
 revealStep();
+
+// Keep the selectable commands usable offline and when clipboard access is denied.
+for (const code of document.querySelectorAll('.steps pre code')) {
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.textContent = 'Copy';
+  copy.setAttribute('aria-live', 'polite');
+  let reset;
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      copy.textContent = 'Copied';
+    } catch {
+      window.getSelection()?.selectAllChildren(code);
+      copy.textContent = 'Selected';
+    }
+    clearTimeout(reset);
+    reset = setTimeout(() => { copy.textContent = 'Copy'; }, 2000);
+  });
+  code.parentElement.prepend(copy);
+}

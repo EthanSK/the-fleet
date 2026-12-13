@@ -14,28 +14,34 @@ public struct FleetHelpView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                HelpSection(title: "Before You Start") {
-                    Text("This Mac needs Node 22.18 or newer, Python 3 and SSH. Ships need Bash, Python 3, tar and the tools their jobs use. Install The Fleet from its source folder:")
-                    CommandBlock(command: "npm ci && npm link")
-                    Text("To start it at login, install the login service and load it with the command it prints. Otherwise this app or the command line starts it when needed.")
-                    CommandBlock(command: "the-fleet service install")
+                HelpSection(title: "This Mac") {
+                    Text("If the sidebar says Connected, skip this step. Otherwise, install Node.js 22.18 or later and Python 3. SSH comes with macOS.")
+                    HStack {
+                        Link("Node.js", destination: SetupGuide.node)
+                        Link("Python 3", destination: SetupGuide.python)
+                        Link("Setup guide", destination: SetupGuide.start)
+                    }
+                    Text("Choose Check again, then Install and start. If the command is installed already, choose Start The Fleet instead. Use Settings → Locations for custom paths.")
+                    Text("The app installs the command in ~/.local/bin. To use it in this Terminal window, run:")
+                    CommandBlock(command: "export PATH=\"$HOME/.local/bin:$PATH\"\nthe-fleet --version")
                 }
 
-                HelpSection(title: "Pair a Computer") {
-                    Text("Agent Bridge keeps each ship's address, user and SSH key. Pair a computer with it first:")
-                    CommandBlock(command: "agent-bridge pair")
-                    Text("For computers on different networks, sign in to Tailscale on both and set the pairing's internet_host to the ship's Tailscale address. A dedicated ship's owner can turn off its device key expiry in the Tailscale admin console.")
-                    Link("Tailscale key expiry", destination: URL(string: "https://tailscale.com/kb/1028/key-expiry")!)
-                    Text("Check a new ship's SSH host key through a trusted channel. Never copy private keys into a project.")
+                HelpSection(title: "The other computer") {
+                    Text("Use a Mac or Linux computer with SSH enabled, Bash, Python 3, tar and the tools your project needs. The Fleet app only runs on this Mac.")
+                    PairingGuide()
                 }
 
-                HelpSection(title: "Add a Ship") {
-                    Text("Choose Add Ship, then a paired computer. The Fleet checks it first and refuses this Mac or a computer that's already a ship. One physical computer gets one entry; give it aliases instead of a second entry, so they share its job lock.")
+                HelpSection(title: "Add a ship on this Mac") {
+                    Text("Choose Add ship and select the pairing. Look for Reached and check the computer name before saving. Give the ship a short name. Each computer needs just one entry.")
+                    Text("In Terminal, replace desk with your ship’s name. Look for “Doctor found no blocking problems.” This check doesn’t run a job.")
+                    CommandBlock(command: "the-fleet doctor --machine desk")
+                    Link("Troubleshooting", destination: SetupGuide.troubleshooting)
                 }
 
                 HelpSection(title: "Run a Profile") {
-                    Text("A profile is a project's saved test, build or check: the files to send, the command, a time limit and how to tell it passed. Projects register their the-fleet.json:")
-                    CommandBlock(command: "the-fleet register the-fleet.json --source /path/to/project")
+                    Text("A profile is a project's saved test, build or check: the files to send, the command, a time limit and how to tell it passed. From the project folder, register its the-fleet.json.")
+                    CommandBlock(command: "the-fleet register the-fleet.json --source .")
+                    Link("Try your first job", destination: SetupGuide.run)
                     Text("Run one from Projects. It sends files as they are on disk, nothing needs committing, and it keeps running if you quit this app. Cancel it from Work. A run that started never moves to another ship, and nothing falls back to this Mac.")
                 }
 

@@ -23,9 +23,9 @@
   <meta name="twitter:description" content="Run builds and tests on your other Macs and Linux machines, straight from your terminal, Mac app or coding agent.">
   <meta name="twitter:image" content="https://ethansk.github.io/the-fleet/social.jpg?v=74f0dd921710">
   <meta name="twitter:image:alt" content="A steampunk pirate ship with black sails and a brass paddle wheel under a full moon.">
-  <link rel="stylesheet" href="fleet.css?v=70bdc40cc5df">
+  <link rel="stylesheet" href="fleet.css?v=07d0aa1fec69">
   <noscript><style>.choices, .chart-intro > p { display: none; } .ships { margin-top: 2rem; }</style></noscript>
-  <script defer src="fleet.js"></script>
+  <script defer src="fleet.js?v=45bcd891bfcb"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -53,7 +53,7 @@
             </a>
             <a class="guide" href="#setup">Setup guide <span aria-hidden="true">↓</span></a>
           </div>
-          <p class="requirements">macOS 14+ · Apple silicon and Intel<span class="divider"> · </span><a href="#command">Requires the CLI</a></p>
+          <p class="requirements">macOS 14+ · Apple silicon and Intel<span class="divider"> · </span><a href="#command">Command included · Check requirements</a></p>
         </div>
       </div>
     </section>
@@ -112,36 +112,69 @@
         <div class="setup-intro">
           <p class="label">Getting started</p>
           <h2 id="setup-title">Set up your fleet</h2>
-          <p>Start on the computer you work from. Your terminal, the Mac app and your coding agents all share one list of ships and jobs.</p>
-          <p><a href="https://github.com/EthanSK/the-fleet#install-and-pair-ships">Full setup instructions <span aria-hidden="true">↗</span></a></p>
+          <p>Start with two computers you trust. Install The Fleet on the one you work from. The other Mac or Linux computer is your first ship.</p>
+          <p>Already using Agent Bridge? <a href="#add">Check and add your ship</a>.</p>
+          <p><a href="https://github.com/EthanSK/the-fleet#troubleshooting">Troubleshooting <span aria-hidden="true">↗</span></a></p>
         </div>
         <div class="steps">
           <details id="command" open>
-            <summary>Install the command line tool</summary>
-            <p>You’ll need Git, Node.js 22.18 or later, npm, Python 3 and SSH. Run these commands in Terminal.</p>
-            <pre><code>git clone https://github.com/EthanSK/the-fleet.git
-cd the-fleet
-npm ci
-npm link
+            <summary>On your computer · Install The Fleet</summary>
+            <p>Use a current <a href="https://nodejs.org/en/download">Node.js LTS</a> (22.18 or later), <a href="https://www.python.org/downloads/">Python 3</a> and the OpenSSH client. Check in Terminal.</p>
+            <pre><code>node --version
+python3 --version
+ssh -V</code></pre>
+            <p><strong>Mac with macOS 14 or later.</strong> Unzip the <a href="https://github.com/EthanSK/the-fleet/releases/latest/download/The-Fleet-macOS-universal.zip">Mac app</a>, move it to Applications and open it. Install any missing tools, choose <strong>Check again</strong>, then <strong>Install and start</strong>. This adds the included command for your account. An existing installation can start straight away.</p>
+            <p><strong>Linux or Terminal only?</strong> Follow the <a href="https://github.com/EthanSK/the-fleet#command-line-installation">command-line installation</a> instead. You only need one installation.</p>
+            <p>For the Terminal steps below, add the commands to this window’s search path. The second line should print a version.</p>
+            <pre><code>export PATH="$HOME/.local/bin:$PATH"
 the-fleet --version</code></pre>
-            <p>On a Mac, unzip the <a href="https://github.com/EthanSK/the-fleet/releases/latest/download/The-Fleet-macOS-universal.zip">Mac app</a> and move it to Applications. You can also use the command line on its own.</p>
           </details>
           <details id="pair">
-            <summary>Pair your first ship</summary>
-            <p>Enable SSH on the other computer. It needs Bash, Python 3, tar and the tools your job uses. You don’t need to install The Fleet app there.</p>
-            <p>Install <a href="https://ethansk.github.io/agent-bridge/">Agent Bridge</a>, then pair the computer. In this example the pairing is called <code>MyWorker</code> and the ship is called <code>swift</code>. Replace those names with yours.</p>
-            <pre><code>agent-bridge pair
-the-fleet machine add swift --bridge-target MyWorker --default
-the-fleet state --fresh
-the-fleet doctor --machine swift</code></pre>
-            <p>On different networks? See the <a href="https://github.com/EthanSK/the-fleet#install-and-pair-ships">Tailscale instructions</a>.</p>
+            <summary>On both computers · Pair with Agent Bridge</summary>
+            <p>Use the same network or <a href="https://github.com/EthanSK/the-fleet#different-networks">connect with Tailscale</a>.</p>
+            <p>Already paired? <a href="#add">Check the connection</a>.</p></p>
+            <p><strong>On the ship</strong>, install Python 3, Bash, tar and the tools your jobs need. Keep it awake. Leave The Fleet app on your own computer.</p>
+            <p><strong>On both computers</strong>, enable SSH for the intended account. See <a href="https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac">Mac Remote Login</a> or <a href="https://documentation.ubuntu.com/server/how-to/security/openssh-server/">Ubuntu OpenSSH</a>. Pairing this way lets each computer sign in to the other account and run commands. Only pair computers you trust.</p>
+            <p>In Terminal on each computer, check for the <a href="https://github.com/EthanSK/agent-bridge">Agent Bridge</a> command.</p>
+            <pre><code>export PATH="$HOME/.local/bin:$PATH"
+agent-bridge list</code></pre>
+            <p><strong>Only where the command is missing</strong>, review the <a href="https://github.com/EthanSK/agent-bridge/blob/main/agent-bridge">transport script</a> and install it with curl. No coding agent or plugin is required.</p>
+            <pre><code>mkdir -p "$HOME/.local/bin" &amp;&amp;
+file=$(mktemp "$HOME/.local/bin/bridge.XXXXXXXX") &amp;&amp;
+curl -fsSL https://raw.githubusercontent.com/EthanSK/agent-bridge/main/agent-bridge -o "$file" &amp;&amp;
+chmod 755 "$file" &amp;&amp;
+mv -n "$file" "$HOME/.local/bin/agent-bridge"</code></pre>
+            <p><strong>On each computer</strong>, run setup. It creates or reuses an SSH key and may ask for administrator approval for Remote Login.</p>
+            <pre><code>agent-bridge setup</code></pre>
+            <p>Keep both results open. Check the names, addresses and accounts. Run the ship’s full pairing command on your computer, then your computer’s pairing command on the ship. Use the lines below each setup box. Keep tokens private and never copy a private key.</p>
+          </details>
+          <details id="add">
+            <summary>On your computer · Check and add the ship</summary>
+            <p>Find the ship’s name in the list. Use that name in place of <code>MyShip</code>. Verify the SSH fingerprint with the ship’s owner before trusting a new connection.</p>
+            <pre><code>agent-bridge list</code></pre>
+            <pre><code>agent-bridge run MyShip hostname</code></pre>
+            <p>Check that the name printed belongs to the ship. <strong>In the Mac app</strong>, choose Add ship, reload the list and select the paired computer. Look for <strong>Reached</strong>. Give it a short name like <code>desk</code> and save it.</p>
+            <p>Or add it from Terminal. Skip this command if the ship already appears in The Fleet.</p>
+            <pre><code>the-fleet machine add desk --bridge-target MyShip --default</code></pre>
+            <p>Check either setup using your ship’s short name. Look for <strong>Doctor found no blocking problems.</strong> Overview shows when the ship is available.</p>
+            <pre><code>the-fleet doctor --machine desk</code></pre>
           </details>
           <details id="run">
-            <summary>Send a job</summary>
-            <p>Save the <a href="https://github.com/EthanSK/the-fleet#a-request-each-time-or-optional-saved-profiles">example request</a> as <code>request.json</code>. Set the source folder, files and test command for your project.</p>
-            <pre><code>the-fleet submit request.json</code></pre>
-            <p>The Fleet sends the selected files over SSH. You get the logs, a receipt and any outputs you asked it to return. Save a profile for jobs you run regularly.</p>
-            <p>Using an agent? Connect it through the <a href="https://github.com/EthanSK/the-fleet#agent-bridge-extension">Agent Bridge extension</a>.</p>
+            <summary>Try your first job</summary>
+            <p>On your computer, open Terminal in an empty folder. Save this example as <code>request.json</code>. It sends only the request itself and asks the ship to print its hostname.</p>
+            <pre><code>{
+  "project": "hello-fleet",
+  "source": ".",
+  "files": ["request.json"],
+  "command": ["hostname"],
+  "kind": "check",
+  "timeoutMinutes": 1
+}</code></pre>
+            <p>Preview the job locally. Check that the file count is 1. Replace <code>desk</code> with your ship’s short name.</p>
+            <pre><code>the-fleet submit request.json --dry-run --machine desk</code></pre>
+            <p>When you’re ready, send the job. Open Work to check the result and look for the ship’s hostname in the job log.</p>
+            <pre><code>the-fleet submit request.json --machine desk</code></pre>
+            <p>For regular builds and tests, <a href="https://github.com/EthanSK/the-fleet#a-request-each-time-or-optional-saved-profiles">save a project profile</a>. The <a href="https://github.com/EthanSK/the-fleet#agent-bridge-extension">Agent Bridge extension</a> is optional.</p>
           </details>
         </div>
       </div>

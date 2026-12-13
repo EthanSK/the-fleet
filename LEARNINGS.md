@@ -231,3 +231,13 @@ Check the result in a real window too. The sun should stay fixed across the
 loop and playback should stop when the window is covered or minimised, or
 when the user leaves Overview.
 Found and fixed by GPT-6.3 Astra.
+
+## 2026-12-13 — Verify first setup without a personal inventory
+
+A working service hides missing installation steps. Start from the packaged
+command with a disposable home and socket. Check the empty inventory before
+pairing, then confirm that adding the ship leaves the Bridge config intact.
+Agent Bridge setup prints the pairing command for the other account. Running
+one local pair command only authorizes the incoming key on that computer.
+An offline pairing and a simulated SSH response can check discovery and
+registration. They cannot establish that Remote Login or a real route works.

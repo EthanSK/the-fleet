@@ -88,7 +88,7 @@ const rev = file => createHash('sha256').update(readFileSync('docs/' + file)).di
 for (const file of ['fleet.css', 'index.html']) {
   const path = 'docs/' + file;
   const source = readFileSync(path, 'utf8');
-  const updated = source.replace(/\b(social\.jpg|ships\.webp|fleet\.css|flagship\.webp)(?:\?v=[a-f0-9]+)?/g,
+  const updated = source.replace(/\b(social\.jpg|ships\.webp|fleet\.css|fleet\.js|flagship\.webp)(?:\?v=[a-f0-9]+)?/g,
     (_, name) => name + '?v=' + rev(name));
   if (updated !== source) writeFileSync(path, updated);
 }
