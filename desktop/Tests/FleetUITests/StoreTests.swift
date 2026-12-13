@@ -17,6 +17,27 @@ final class Flag: @unchecked Sendable {
 final class StoreTests: XCTestCase {
     private var root: URL!
 
+    func testOnlyConfirmedInventoryCanChangePortraits() async throws {
+        let api = FakeFleetAPI()
+        let store = makeStore(api)
+        let home = store.locations.home
+        try await store.loadState(fresh: false)
+        XCTAssertNil(store.preferences.ships[home])
+        try await store.loadConfiguration()
+        let initial = try XCTUnwrap(store.preferences.ships[home])
+        XCTAssertEqual(Set(initial.keys), Set(UIFixture.configuration.machines.map(\.id)))
+        let desk = try XCTUnwrap(store.worker("desk"))
+        XCTAssertEqual(desk.ship.rawValue, initial["desk"])
+        store.preferences.deviceKinds["desk"] = DeviceKind.linux.rawValue
+        try await store.loadState(fresh: false)
+        try await store.loadConfiguration()
+        XCTAssertEqual(store.worker("desk")?.kind, .linux)
+        XCTAssertEqual(store.worker("desk")?.ship, desk.ship)
+        api.setConfigurationFailure(.rejected(message: "unavailable", details: []))
+        do { try await store.loadConfiguration(); XCTFail("expected failure") } catch { }
+        XCTAssertEqual(store.preferences.ships[home], initial)
+    }
+
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("fleet-store-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root.appendingPathComponent("core/bin"), withIntermediateDirectories: true)

@@ -130,6 +130,7 @@ public final class FleetPreferences {
     @ObservationIgnored private let defaults: UserDefaults
     private enum Key {
         static let home = "fleetHome", node = "nodePath", script = "cliScriptPath", kinds = "deviceKinds"
+        static let ships = "shipDesignsByHome"
     }
 
     /// Empty means discover it.
@@ -139,8 +140,20 @@ public final class FleetPreferences {
     /// Per-worker icon choices; presentation only, never sent to the service.
     public var deviceKinds: [String: String] { didSet { defaults.set(deviceKinds, forKey: Key.kinds) } }
 
+    /// Local artwork only. Two coordinators can use the same computer ID. — GPT-6.3 Astra
+    private(set) var ships: [String: [String: String]] {
+        didSet { defaults.set(ships, forKey: Key.ships) }
+    }
+
+    func assignShips(_ devices: [String: DeviceKind], home: String) {
+        let saved = ships[home]
+        let next = ShipDesign.assign(devices, previous: saved)
+        if saved != next { ships[home] = next }
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        ships = defaults.dictionary(forKey: Key.ships) as? [String: [String: String]] ?? [:]
         fleetHome = defaults.string(forKey: Key.home) ?? ""
         nodePath = defaults.string(forKey: Key.node) ?? ""
         scriptPath = defaults.string(forKey: Key.script) ?? ""
@@ -172,7 +185,19 @@ public final class FleetStore {
     public private(set) var state: FleetState?
     public private(set) var stateError: String?
     public private(set) var isRefreshing = false
-    public private(set) var configuration: FleetConfiguration?
+    public private(set) var configuration: FleetConfiguration? {
+        didSet {
+            // Observations can be stale or partial. Only the complete configuration
+            // can register a new ID or retire an old portrait. — GPT-6.3 Astra
+            guard let machines = configuration?.machines else { return }
+            var devices: [String: DeviceKind] = [:]
+            for machine in machines {
+                let observation = state?.workers.first { $0.id == machine.id }
+                devices[machine.id] = deviceKind(id: machine.id, settings: machine, observation: observation)
+            }
+            preferences.assignShips(devices, home: locations.home)
+        }
+    }
     public private(set) var configurationError: String?
     public private(set) var pairings: PairingList?
     public private(set) var pairingsError: String?
@@ -484,9 +509,9 @@ public final class FleetStore {
             return WorkerItem(id: id, settings: setting, observation: observation,
                               status: WorkerStatus.derive(observation, reservations: reservations, operations: operations),
                               kind: deviceKind(id: id, settings: setting, observation: observation),
-                              isDefault: setting?.isDefault ?? (configuration?.defaultMachine == id))
+                              isDefault: setting?.isDefault ?? (configuration?.defaultMachine == id),
+                              alternateShip: preferences.ships[locations.home]?[id].flatMap(ShipDesign.init(rawValue:)))
         }
-        ShipDesign.distinguish(&items)
         // Default first, then registry order: the order unpinned runs try them.
         return items.filter(\.isDefault) + items.filter { !$0.isDefault }
     }

@@ -1,6 +1,6 @@
 {
   "name": "the-fleet",
-  "version": "0.9.3",
+  "version": "0.10.0",
   "description": "One shared coordinator for fleet discovery, reservations and finite test or build jobs.",
   "license": "SEE LICENSE IN LICENSE",
   "private": true,

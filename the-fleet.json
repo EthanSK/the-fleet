@@ -80,13 +80,8 @@
       ],
       "cwd": "desktop",
       "argv": [
-        "swift",
-        "test",
-        "--disable-keychain",
-        "--jobs",
-        "2",
-        "--scratch-path",
-        ".build.noindex"
+        "bash",
+        "Scripts/test-on-ship.sh"
       ],
       "timeoutMinutes": 20,
       "requires": {
@@ -96,7 +91,7 @@
       },
       "success": {
         "minTestCount": {
-          "pattern": "Executed (\\d+) tests?",
+          "pattern": "Desktop cases passed: (\\d+)",
           "min": 80
         }
       }

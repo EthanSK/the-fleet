@@ -6,7 +6,7 @@ import SwiftUI
 import FleetKit
 
 /// SwiftPM supplies the test and development resources. The signed app
-/// carries the same two originals in Contents/Resources. — GPT-6.3 Astra
+/// carries the same artwork in Contents/Resources. — GPT-6.3 Astra
 @MainActor
 public enum ChartArt {
     static let horizon = load("Horizon")
@@ -22,11 +22,17 @@ public enum ChartArt {
     }
 }
 
-/// One steampunk ship per computer. The app and website share the same
-/// three square illustrations, left to right in Steamships.png. — GPT-6.3 Astra
-enum ShipDesign: Int, CaseIterable {
+/// One steampunk ship per computer. Persist names so a release can reorder
+/// the sheet without changing anyone's ship. Keep cases in reading order
+/// in tools/site-assets.sh. — GPT-6.3 Astra
+enum ShipDesign: String, CaseIterable {
     case galleon, cutter, ironclad
+    case crescent, dragon, sun, lighthouse, phoenix, nautilus, blossom, spade, tug
+    case stars, trawler, longship, riverboat, kraken, angler, sunrise, icebreaker, coral
+    case garden, carp, compass, ferry, raven, turtle, windmill, crown, trimaran
 
+    /// The original hardware-based artwork for computers already registered
+    /// when this Mac first sees the fleet. The hardware glyph stays independent.
     init(kind: DeviceKind) {
         switch kind {
         case .macMini, .iMac: self = .cutter
@@ -35,19 +41,31 @@ enum ShipDesign: Int, CaseIterable {
         }
     }
 
-    /// Reserve each hardware type's usual ship first. Matching computers can
-    /// then use spare designs without taking another type's ship. Sorting by
-    /// ID keeps the result independent of activity, list order and default.
-    static func distinguish(_ workers: inout [WorkerItem]) {
-        var spare = allCases.filter { design in !workers.contains { $0.ship == design } }
-        guard !spare.isEmpty, workers.count > 1 else { return }
-        var used = Set<Self>()
-        for i in workers.indices.sorted(by: { workers[$0].id < workers[$1].id }) {
-            if !used.insert(workers[i].ship).inserted {
-                workers[i].alternateShip = spare.removeFirst()
-                if spare.isEmpty { return }
+    /// Draw only on a confirmed inventory change. New ships use every design
+    /// before repeating, even when several arrive together via the CLI.
+    static func assign(_ devices: [String: DeviceKind], previous: [String: String]?) -> [String: String] {
+        var result = (previous ?? [:]).filter { devices[$0.key] != nil && Self(rawValue: $0.value) != nil }
+        if previous == nil {
+            // Preserve the old ID tie-break and spare designs on upgrade.
+            let originals: [Self] = [.galleon, .cutter, .ironclad]
+            let preferred = devices.mapValues { Self(kind: $0) }
+            var spare = originals.filter { !preferred.values.contains($0) }
+            var seen = Set<Self>()
+            for id in preferred.keys.sorted() {
+                guard let design = preferred[id] else { continue }
+                if seen.insert(design).inserted { result[id] = design.rawValue }
+                else if !spare.isEmpty { result[id] = spare.removeFirst().rawValue }
             }
         }
+        var counts = Dictionary(grouping: result.values, by: { $0 }).mapValues(\.count)
+        for id in devices.keys where result[id] == nil {
+            let least = allCases.map { counts[$0.rawValue, default: 0] }.min() ?? 0
+            let options = allCases.filter { counts[$0.rawValue, default: 0] == least }
+            guard let chosen = options.randomElement() else { continue }
+            result[id] = chosen.rawValue
+            counts[chosen.rawValue, default: 0] += 1
+        }
+        return result
     }
 }
 
@@ -61,35 +79,39 @@ struct ShipIcon: View {
 
     /// Filter the tiny rigging once, at actual sidebar, card and detail pixel
     /// sizes. Scaling the full strip in SwiftUI lost lines on 1× displays. — GPT-6.3 Astra
-    static let portraits: [ShipDesign: NSImage] = {
-        guard let strip = ChartArt.ships?.cgImage(forProposedRect: nil, context: nil, hints: nil),
-              strip.width == strip.height * ShipDesign.allCases.count else { return [:] }
-        var cache: [ShipDesign: NSImage] = [:]
+    private static var cache: [ShipDesign: NSImage] = [:]
+
+    static func portrait(_ design: ShipDesign) -> NSImage? {
+        if let image = cache[design] { return image }
+        let columns = 6
+        guard let sheet = ChartArt.ships?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              sheet.width.isMultiple(of: columns),
+              sheet.height == sheet.width / columns * (ShipDesign.allCases.count / columns),
+              let index = ShipDesign.allCases.firstIndex(of: design) else { return nil }
+        let side = sheet.width / columns
+        let rect = CGRect(x: index % columns * side, y: index / columns * side, width: side, height: side)
+        guard let crop = sheet.cropping(to: rect) else { return nil }
+        let image = NSImage(size: NSSize(width: Size.card.rawValue, height: Size.card.rawValue))
         let widths = Set(Size.allCases.flatMap { [$0.rawValue, $0.rawValue * 2] })
-        for portrait in ShipDesign.allCases {
-            let side = strip.height
-            let rect = CGRect(x: portrait.rawValue * side, y: 0, width: side, height: side)
-            guard let crop = strip.cropping(to: rect) else { continue }
-            let image = NSImage(size: NSSize(width: Size.card.rawValue, height: Size.card.rawValue))
-            for pixels in widths.sorted() {
-                guard let context = CGContext(data: nil, width: pixels, height: pixels,
-                    bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
-                context.interpolationQuality = .high
-                context.draw(crop, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
-                guard let filtered = context.makeImage() else { continue }
-                let rep = NSBitmapImageRep(cgImage: filtered)
-                rep.size = image.size
-                image.addRepresentation(rep)
-            }
-            if image.isValid { cache[portrait] = image }
+        for pixels in widths.sorted() {
+            guard let context = CGContext(data: nil, width: pixels, height: pixels,
+                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+            context.interpolationQuality = .high
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
+            guard let filtered = context.makeImage() else { continue }
+            let rep = NSBitmapImageRep(cgImage: filtered)
+            rep.size = image.size
+            image.addRepresentation(rep)
         }
-        return cache
-    }()
+        guard image.isValid else { return nil }
+        cache[design] = image
+        return image
+    }
 
     var body: some View {
         let side = CGFloat(size.rawValue)
-        if let image = Self.portraits[worker.ship] {
+        if let image = Self.portrait(worker.ship) {
             Image(nsImage: image).resizable().interpolation(.high)
                 .frame(width: side, height: side)
                 .accessibilityLabel(worker.kind.title)

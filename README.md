@@ -745,8 +745,13 @@ background polling is installed.
 ## Desktop app
 
 `desktop/` is a native SwiftUI app named The Fleet that lives in the Dock. It
-shows availability on a nautical chart. Each computer has a ship portrait
-based on its device type. The hardware symbol and name identify the computer,
+shows availability on a nautical chart. When you add a computer, the app picks
+a random unused portrait from [30 ships](https://ethansk.github.io/the-fleet/#ships).
+After all 30 are in use, it picks among the least used designs. These choices
+stay on this Mac, keyed by fleet home and computer ID. The first time you open
+an existing fleet, the app keeps the original three designs where possible.
+No agent, network request or image generation is needed to pick a ship.
+The hardware symbol and name identify the computer,
 and a separate status badge shows whether it can take work. Each mark on the
 load strip represents one CPU core. The cards also show memory, disk space,
 current work, reservations and pending reports.
@@ -807,7 +812,8 @@ GitHub Pages serves [the website](https://ethansk.github.io/the-fleet/) from
 `main` → `/docs`. Preview with `python3 -m http.server --bind 127.0.0.1 --directory docs`.
 Edit the tagline in the two-line heading in `docs/index.html`. Run
 `tools/site-assets.sh` on macOS to refresh the link titles and generate the
-social card and web images. It uses Node.js, cwebp, ImageMagick and Chrome
+social card, web images and the Mac app’s ship sheet. Edit the original
+illustrations in `tools/Artwork/`. The script uses Node.js, cwebp, ImageMagick and Chrome
 (override the executable with `CHROME`). The ship selection example runs in
 the browser with fictional data and never connects to a coordinator.
 

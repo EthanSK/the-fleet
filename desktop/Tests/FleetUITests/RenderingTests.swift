@@ -72,43 +72,94 @@ final class RenderingTests: XCTestCase {
                    kind: kind, isDefault: false)
     }
 
-    func testShipDesignsRespectHardwareAndDistinguishMatchingComputers() {
-        var ships = [ship("west", .macMini), ship("east", .macMini), ship("deck", .macBook)]
-        var reversed = Array(ships.reversed())
-        ShipDesign.distinguish(&ships)
-        ShipDesign.distinguish(&reversed)
-        XCTAssertEqual(ships.map(\.ship), [.ironclad, .cutter, .galleon])
-        XCTAssertEqual(ships, Array(reversed.reversed()))
-        XCTAssertEqual(ships[0].kind, .macMini)
-        var identical = (1...4).map { ship("host-\($0)", .linux) }
-        ShipDesign.distinguish(&identical)
-        XCTAssertEqual(identical.map(\.ship), [.ironclad, .galleon, .cutter, .ironclad])
+    func testExistingFleetKeepsTheOriginalThreePortraits() {
+        let devices: [String: DeviceKind] = ["west": .macMini, "east": .macMini, "deck": .macBook]
+        let saved = ShipDesign.assign(devices, previous: nil)
+        XCTAssertEqual(saved, ["west": "ironclad", "east": "cutter", "deck": "galleon"])
+        XCTAssertEqual(ShipDesign.assign(["desk": .macMini, "laptop": .macBook, "pc": .linux], previous: nil),
+                       ["desk": "cutter", "laptop": "galleon", "pc": "ironclad"])
+    }
+
+    func testNewShipsDrawWithoutReplacementAndKeepTheirPortrait() throws {
+        var devices: [String: DeviceKind] = [:]
+        var saved: [String: String] = [:]
+        for n in 1...61 {
+            devices["ship-\(n)"] = .macMini
+            let next = ShipDesign.assign(devices, previous: saved)
+            XCTAssertTrue(saved.allSatisfy { next[$0.key] == $0.value })
+            XCTAssertEqual(Set(next.values).count, min(n, 30))
+            let counts = Dictionary(grouping: next.values, by: { $0 }).mapValues(\.count)
+            XCTAssertLessThanOrEqual(try XCTUnwrap(counts.values.max()), (n + 29) / 30)
+            saved = next
+        }
+        let entries = devices.mapValues { _ in DeviceKind.linux }
+        XCTAssertEqual(ShipDesign.assign(entries, previous: saved), saved)
+    }
+
+    func testPortraitsSurviveRelaunchAndRemovalIsScopedToOneHome() throws {
+        let suite = "fleet-ships-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = FleetPreferences(defaults: defaults)
+        prefs.assignShips([:], home: "first")
+        XCTAssertEqual(prefs.ships["first"], [:])
+        prefs.assignShips(["same": .linux, "other": .linux], home: "first")
+        prefs.assignShips(["same": .macMini], home: "second")
+        let restored = FleetPreferences(defaults: defaults)
+        XCTAssertEqual(restored.ships, prefs.ships)
+        restored.assignShips(["other": .macBook], home: "first")
+        XCTAssertNil(restored.ships["first"]?["same"])
+        XCTAssertEqual(restored.ships["first"]?["other"], prefs.ships["first"]?["other"])
+        XCTAssertEqual(restored.ships["second"]?["same"], "cutter")
+    }
+
+    func testNewAssignmentsReplaceRemovedAndInvalidPortraits() {
+        let devices: [String: DeviceKind] = ["one": .mac, "two": .mac]
+        let next = ShipDesign.assign(devices, previous: ["one": "crown", "two": "unknown", "old": "raven"])
+        XCTAssertEqual(next["one"], "crown")
+        XCTAssertNotEqual(next["two"], "crown")
+        XCTAssertNotNil(next["two"].flatMap(ShipDesign.init(rawValue:)))
+        XCTAssertNil(next["old"])
     }
 
     func testChartArtAndShipIcons() throws {
         XCTAssertTrue(ChartArt.isComplete)
         let horizon = try XCTUnwrap(ChartArt.horizon?.representations.first)
         XCTAssertEqual(horizon.pixelsWide, 3 * horizon.pixelsHigh)
-        let strip = try XCTUnwrap(ChartArt.ships?.representations.first)
-        XCTAssertEqual(strip.pixelsWide, 3 * strip.pixelsHigh)
-        XCTAssertTrue(strip.hasAlpha)
-        XCTAssertEqual(ShipIcon.portraits.count, 3)
-        for kind in DeviceKind.allCases {
-            let worker = ship("test", kind)
-            let image = try XCTUnwrap(ShipIcon.portraits[worker.ship])
+        let sheet = try XCTUnwrap(ChartArt.ships?.representations.first)
+        XCTAssertEqual(sheet.pixelsWide * 5, 6 * sheet.pixelsHigh)
+        XCTAssertTrue(sheet.hasAlpha)
+        XCTAssertEqual(ShipDesign.allCases.count, 30)
+        var distinct = Set<Data>()
+        for design in ShipDesign.allCases {
+            var worker = ship("test", .macMini)
+            worker.alternateShip = design
+            let image = try XCTUnwrap(ShipIcon.portrait(worker.ship))
+            XCTAssertTrue(ShipIcon.portrait(design) === image)
             XCTAssertEqual(image.representations.map(\.pixelsWide).sorted(), [40, 64, 80, 96, 128, 192, 256])
             for size in ShipIcon.Size.allCases {
                 let renderer = ImageRenderer(content: ShipIcon(worker: worker, size: size))
                 renderer.scale = 1
-                let image = try XCTUnwrap(renderer.cgImage)
-                XCTAssertEqual(image.width, size.rawValue)
-                XCTAssertEqual(image.height, size.rawValue)
-                XCTAssertTrue(hasInk(image))
-                let bitmap = NSBitmapImageRep(cgImage: image)
+                let rendered = try XCTUnwrap(renderer.cgImage)
+                XCTAssertEqual(rendered.width, size.rawValue)
+                XCTAssertEqual(rendered.height, size.rawValue)
+                XCTAssertTrue(hasInk(rendered))
+                let bitmap = NSBitmapImageRep(cgImage: rendered)
+                if size == .sidebar { distinct.insert(try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))) }
                 XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 0, y: 0)).alphaComponent, 0.05)
-                XCTAssertGreaterThan(try XCTUnwrap(bitmap.colorAt(x: image.width / 2, y: image.height * 3 / 4)).alphaComponent, 0.8)
+                // Twin hulls, rigging and flippers leave gaps. Measure how much of
+                // each axis the ship spans rather than sampling one point on a hull.
+                var bounds = CGRect.null
+                for y in 0..<rendered.height {
+                    for x in 0..<rendered.width where (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) >= 0.5 {
+                        bounds = bounds.union(CGRect(x: x, y: y, width: 1, height: 1))
+                    }
+                }
+                XCTAssertGreaterThanOrEqual(bounds.width, CGFloat(rendered.width) * 0.75, design.rawValue)
+                XCTAssertGreaterThanOrEqual(bounds.height, CGFloat(rendered.height) * 0.75, design.rawValue)
             }
         }
+        XCTAssertEqual(distinct.count, 30)
     }
 
     func testOceanReachesBothTopCornersAndFadesIntoTheChart() throws {
@@ -191,7 +242,8 @@ final class RenderingTests: XCTestCase {
         let available = WorkerItem(id: "studio", settings: nil, observation: decode(WorkerObservation.self, #"{"id":"studio","aliases":[],"observedAt":"2026-11-01T22:09:50.000Z","available":true,"reasons":[],"warnings":[],"health":{"complete":true,"os":"Darwin","model":"Mac13,1","cpuBrand":"Apple M1 Max","osVersion":"15.6","diskFreeBytes":43049885696,"memTotalBytes":34359738368,"memAvailableBytes":15249506304,"memPressureLevel":1,"cpuCount":10,"loadAverage":[1.44,1.82,1.97],"lock":{"state":"free"}}}"#),
                                    status: WorkerStatus(condition: .available, detail: nil, job: nil, reservation: nil), kind: .macStudio, isDefault: false)
         workers.append(available)
-        ShipDesign.distinguish(&workers)
+        let saved = ShipDesign.assign(Dictionary(uniqueKeysWithValues: workers.map { ($0.id, $0.kind) }), previous: nil)
+        for i in workers.indices { workers[i].alternateShip = saved[workers[i].id].flatMap(ShipDesign.init(rawValue:)) }
         let capacities = HStack(alignment: .top, spacing: 16) {
             ForEach([19, 20, 0], id: \.self) { count in
                 let observation = decode(WorkerObservation.self, #"""

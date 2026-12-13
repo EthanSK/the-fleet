@@ -115,14 +115,16 @@ button[aria-pressed=true] { background: var(--gold); border-color: var(--gold); 
   content: ""; position: absolute; bottom: -6px; left: 50%;
   width: 14px; height: 14px; background: var(--gold); transform: rotate(45deg);
 }
-/* The same three square steampunk ships as the Mac app. — GPT-6.3 Astra */
+/* The first three portraits in the Mac app's six-column sheet. — GPT-6.3 Astra */
 .portrait {
   width: clamp(96px, 9vw, 136px); aspect-ratio: 1; flex-shrink: 0;
-  background: url("ships.webp") no-repeat; background-size: 300% 100%;
+  background: url("ships.webp?v=f85306da009b") no-repeat; background-size: 600% 500%;
 }
 .galleon { background-position-x: left; }
-.cutter { background-position-x: center; }
-.ironclad { background-position-x: right; }
+.cutter { background-position-x: 20%; }
+.ironclad { background-position-x: 40%; }
+.gallery { max-width: 880px; margin: 36px auto 0; }
+.gallery img { display: block; width: 100%; height: auto; margin-bottom: 24px; }
 h3 { font-size: 1.56rem; letter-spacing: -.03em; margin-bottom: 4px; }
 .ships p { font-size: .9rem; }
 .free, .busy { display: flex; gap: .5em; align-items: center; font-weight: 600; margin-top: 5px; }
@@ -142,7 +144,7 @@ summary {
   font-size: 1.14rem; font-weight: 600; color: var(--cream); list-style: none; cursor: pointer;
 }
 summary::-webkit-details-marker { display: none; }
-summary::before { content: counter(steps, decimal-leading-zero); color: var(--gold); font: italic 1.25rem var(--serif); }
+.steps summary::before { content: counter(steps, decimal-leading-zero); color: var(--gold); font: italic 1.25rem var(--serif); }
 summary::after { content: "+"; color: var(--gold); margin-left: auto; font-size: 1.4rem; }
 details[open] summary::after { content: "−"; }
 summary:hover { color: var(--gold); }
