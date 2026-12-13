@@ -95,9 +95,11 @@ final class RenderingTests: XCTestCase {
             let pixels = NSBitmapImageRep(cgImage: image)
             for x in [0, width / 2, width - 1] {
                 let sky = try XCTUnwrap(pixels.colorAt(x: x, y: 0))
+                let water = try XCTUnwrap(pixels.colorAt(x: x, y: image.height * 89 / 100))
                 let edge = try XCTUnwrap(pixels.colorAt(x: x, y: image.height - 1))
                 XCTAssertGreaterThan(sky.alphaComponent, 0.98)
-                XCTAssertLessThan(edge.alphaComponent, 0.03)
+                XCTAssertTrue((0.25...0.75).contains(water.alphaComponent))
+                XCTAssertEqual(edge.alphaComponent, 0)
             }
         }
     }

@@ -218,4 +218,7 @@ view in the app's WindowGroup showed a grey strip. The Overview needs a hidden
 window toolbar background. Apply colour to the individual labels so the sky
 remains visible. Check a real WindowGroup in both appearances and navigate away
 and back to verify the other pages retain their titles.
+The hosted renderer left 8/255 opacity in the bottom row when the fade ended
+at the exact boundary. End it inside the view and check the last row is clear
+as well as sampling the transition above it.
 Found and fixed by GPT-6.3 Astra.

@@ -94,8 +94,10 @@ struct FleetHorizon: View {
             }
         }
         .frame(height: 194)
+        // End just inside the view. A gradient ending at the boundary can
+        // leave its last rasterised row partly opaque on a 1× display.
         .mask(LinearGradient(stops: [.init(color: .black, location: 0.79),
-                                     .init(color: .clear, location: 1)],
+                                     .init(color: .clear, location: 0.98)],
                              startPoint: .top, endPoint: .bottom))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
