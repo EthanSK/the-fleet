@@ -281,6 +281,14 @@ estimated available RAM plus unused swap reported by that OS. On macOS the swap
 volume must also meet `limits.minFreeDiskGiB` before swap counts. Free disk does
 not count as swap capacity, and host swap does not extend a guest VM.
 
+On WSL2, the disk reading for both status and admission is the smaller of
+Linux free space and free space on the mounted Windows drives. The virtual
+disk can report spare capacity even after Windows runs out of room to grow it.
+Keep the drive holding the distribution mounted in WSL. The guest cannot tell
+which drive holds its virtual disk, so a second low drive can also limit work.
+If no Windows drive is visible or a reading fails, the probe reports zero
+usable space. Keep a positive `limits.minFreeDiskGiB` to block new work then.
+
 Browser/E2E work also respects `limits.maxConcurrentE2eJobs`. Omit it to keep
 older inventories' ordinary limit. Raising ordinary capacity need not raise this
 separate ceiling. E2E jobs still consume an ordinary slot as well; both limits

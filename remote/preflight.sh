@@ -38,7 +38,25 @@ printf 'fingerprint=%s\n' "$(printf '%s' "$_uuid" | $(fr_sha256_cmd) | cut -c1-1
 if [ -d "$FR_ROOT" ]; then printf 'root_exists=1\n'; else printf 'root_exists=0\n'; fi
 _dir=$FR_ROOT
 while [ ! -d "$_dir" ] && [ "$_dir" != "/" ]; do _dir=$(dirname "$_dir"); done
-printf 'disk_free_kb=%s\n' "$(df -Pk "$_dir" 2>/dev/null | awk 'NR==2 {print $4}')"
+_disk_free_kb=$(df -Pk "$_dir" 2>/dev/null | awk 'NR==2 {print $4}')
+case "$(uname -r)" in
+  *[Mm]icrosoft*WSL2*)
+    # "Linux virtual free space" can still be huge when Windows can no longer
+    # grow the WSL disk. The guest cannot identify its VHD's backing letter,
+    # so use the least free space across mounted Windows drives. Ignore other
+    # 9p shares (e.g. drivers). A missing reading grants no space for new jobs.
+    # Found and fixed by GPT-6.3 Astra.
+    _windows_disks=$(df -Pk -t 9p -t drvfs 2>/dev/null) || _windows_disks=''
+    _disk_free_kb=$(printf '%s\n' "$_windows_disks" | awk -v free="$_disk_free_kb" '
+      $1 ~ /^[A-Za-z]:\\$/ {
+        found = 1
+        if ($4 !~ /^[0-9]+$/) invalid = 1
+        else if ($4 + 0 < free + 0) free = $4
+      }
+      END { print (found && !invalid && free ~ /^[0-9]+$/ ? free : 0) }')
+    ;;
+esac
+printf 'disk_free_kb=%s\n' "$_disk_free_kb"
 
 # Display-only hardware description (model identifier, chip, OS release) for
 # apps showing the fleet. Never used for identity or admission decisions.
