@@ -7,6 +7,10 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Transform } from 'node:stream';
 import { test } from 'node:test';
+import { Coordinator } from '../src/service/coordinator.ts';
+import { recordRun } from '../src/service/catalog.ts';
+import { writeRun } from './helpers/serviceFixture.ts';
+import { fetchPreflight } from '../src/run/remoteChecks.ts';
 import { JobSession } from '../src/run/jobSession.ts';
 import { recoverArtifacts } from '../src/run/recoverArtifacts.ts';
 import { tarStream } from '../src/snapshot/tar.ts';
@@ -70,6 +74,69 @@ async function retainedFixture() {
   });
   writeFileSync(join(remote, 'artifacts.tar'), archive);
   return { env, job, remote, content, archive };
+}
+
+for (const scenario of ['verified', 'missing', 'corrupt', 'different ship', 'unfinished', 'unowned', 'requested', 'wrong target', 'unfinished neighbour'] as const) {
+  test('foreground report retry: ' + scenario, { timeout: 30_000 }, async () => {
+    const { env, job, remote, content } = await retainedFixture();
+    try {
+      const machine = testMachine();
+      writeFiles(remote, { result: 'job_id=' + job + '\nended=100\nstuck=0\n' });
+      if (scenario === 'unfinished') writeFiles(remote, { 'src/still-running': 'keep' });
+      if (scenario === 'missing') writeFiles(remote, { 'meta/artifacts': 'result.txt\nmissing.log\n' });
+      if (scenario === 'corrupt') writeFiles(remote, { 'meta/artifact-hashes': '0'.repeat(64) + '  result.txt\n' });
+      const run = writeRun(env.paths.runsDir, job, { outcome: 'error' });
+      const originalReceipt = readFileSync(run.receiptPath, 'utf8');
+      if (!['unowned', 'requested', 'wrong target'].includes(scenario)) recordRun(env.paths, run, { owner: 'test', operationId: 'example' });
+      if (scenario === 'unfinished neighbour') {
+        const other = 'not-finished';
+        writeFiles(join(env.remoteRoot, 'jobs', other), { '.fleet-job': '', 'artifacts.pending': '', 'src/active': 'keep' });
+        recordRun(env.paths, writeRun(env.paths.runsDir, other), { owner: 'test', operationId: 'later' });
+      }
+      let attempts = 0;
+      const coordinator = new Coordinator(env.paths, {
+        machines: () => [machine], localFingerprint: async () => 'local', now: Date.now,
+        route: () => { throw new Error('no external reservations'); },
+        inspect: async (candidate, ids) => {
+          const report = await fetchPreflight(env.transport, candidate, [], [], ids);
+          return { machine: candidate, observedAt: new Date().toISOString(), report: { ...report,
+            fingerprint: scenario === 'different ship' && ids ? 'other' : 'fp-mini' } };
+        },
+        execute: async () => { throw new Error('never replay a job'); },
+        recoveryTransport: () => { attempts++; return env.transport; },
+      });
+      const snapshot = JSON.stringify(await coordinator.state(true));
+      assert.match(snapshot, /"pendingJobs":\[[^\]]*"retained-fixture"/);
+      assert.match(snapshot, /"pendingReportLimit":20/);
+      assert.equal(attempts, 0);
+      if (scenario === 'requested' || scenario === 'wrong target') {
+        await coordinator.requestReport(machine.id, scenario === 'wrong target' ? 'other' : 'fp-mini', job);
+      } else {
+        await Promise.all([coordinator.maintain(machine.id), coordinator.maintain(machine.id)]);
+      }
+      await coordinator.finishReportTransfers();
+      assert.equal(readFileSync(run.receiptPath, 'utf8'), originalReceipt);
+      const expected = ['verified', 'requested', 'unfinished neighbour'].includes(scenario);
+      if (scenario === 'unfinished neighbour') assert.ok(existsSync(join(env.remoteRoot, 'jobs/not-finished/artifacts.pending')));
+      assert.equal(existsSync(join(remote, 'artifacts.pending')), !expected);
+      assert.equal(existsSync(join(remote, 'artifacts.tar')), !expected);
+      assert.equal(attempts, expected || ['missing', 'corrupt'].includes(scenario) ? 1 : 0);
+      if (expected) {
+        const parent = join(env.paths.runsDir, 'returned.noindex', job);
+        const dirs = readdirSync(parent);
+        assert.equal(dirs.length, 1);
+        const saved = join(parent, dirs[0] ?? '');
+        assert.deepEqual(readFileSync(join(saved, 'artifacts', 'result.txt')), content);
+        assert.equal(JSON.parse(readFileSync(join(saved, 'recovery.json'), 'utf8')).jobId, job);
+        assert.match(JSON.stringify(await coordinator.state(true)), /"state":"saved"/);
+      } else if (attempts) {
+        await coordinator.maintain(machine.id);
+        await coordinator.finishReportTransfers();
+        assert.equal(attempts, 1, 'no automatic retry loop');
+        assert.match(JSON.stringify(await coordinator.state(true)), /"state":"retained"/);
+      }
+    } finally { env.cleanup(); }
+  });
 }
 
 test('truncated recovery closes and removes only its own partial; remote archive survives EOF', { timeout: 15_000 }, async () => {

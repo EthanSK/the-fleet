@@ -116,22 +116,32 @@ struct DeviceCard: View {
     let now: () -> Date
     var hovering = false
 
+    private var nameplate: some View {
+        HStack(spacing: 6) {
+            Text(worker.id.uppercased())
+                .font(.nameplate(15)).tracking(1.4).lineLimit(1).help(worker.id)
+            if worker.isDefault {
+                Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(.secondary).help("Default ship")
+            }
+        }
+    }
+
     var body: some View {
-        let tint = FleetPalette.color(for: worker.status.condition)
+        let tint = FleetPalette.color(for: worker.availability.condition)
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 DeviceGlyph(kind: worker.kind, size: 52)
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(worker.id.uppercased())
-                            .font(.nameplate(15))
-                            .tracking(1.4)
-                            .lineLimit(1)
-                        if worker.isDefault {
-                            Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(.secondary).help("Default ship")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            nameplate.fixedSize()
+                            Spacer(minLength: 8)
+                            StatusBadge(condition: worker.availability.condition).fixedSize()
                         }
-                        Spacer(minLength: 8)
-                        StatusBadge(condition: worker.status.condition)
+                        VStack(alignment: .leading, spacing: 4) {
+                            nameplate
+                            StatusBadge(condition: worker.availability.condition)
+                        }
                     }
                     Text(worker.subtitle)
                         .font(.callout)
@@ -145,7 +155,10 @@ struct DeviceCard: View {
 
             Rectangle().fill(FleetPalette.plateEdge).frame(height: 1)
 
-            StatusLine(worker: worker, now: now)
+            VStack(alignment: .leading, spacing: 7) {
+                CapacityLine(worker: worker)
+                StatusLine(worker: worker, now: now)
+            }
 
             HStack(spacing: 8) {
                 if let observed = worker.observedAt {
@@ -242,34 +255,72 @@ struct MetricsBlock: View {
     }
 }
 
-/// What the worker is doing now, or why it isn't taking work.
+/// Shared by Overview and the ship page so a busy ship still shows
+/// what it can accept. Found and fixed by GPT-6.3 Astra. — GPT-6.3 Astra
+struct CapacityLine: View {
+    let worker: WorkerItem
+
+    var body: some View {
+        let state = worker.availability
+        if let slots = state.slots {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    Text(slots).fixedSize()
+                    Spacer(minLength: 0)
+                    reports(state)
+                }.fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(slots)
+                    reports(state)
+                }
+            }
+            .font(.callout.weight(.medium))
+            .monospacedDigit()
+        } else {
+            reports(state)
+        }
+        if let reason = state.reason {
+            Text(reason)
+                .font(.callout)
+                .foregroundStyle(state.condition == .blocked ? FleetPalette.stop : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private func reports(_ state: JobAvailability) -> some View {
+        if let pending = state.pending, let limit = state.limit {
+            HStack(spacing: 4) {
+                if state.nearLimit { Image(systemName: "exclamationmark.triangle.fill") }
+                Text("\(pending)/\(limit) pending reports")
+            }
+            .font(.caption.weight(state.nearLimit ? .semibold : .regular))
+            .foregroundStyle(state.atLimit ? FleetPalette.stop : state.nearLimit ? FleetPalette.hold : Color.secondary)
+            .fixedSize()
+        }
+    }
+}
+
 struct StatusLine: View {
     let worker: WorkerItem
     let now: () -> Date
 
     var body: some View {
         let status = worker.status
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            switch status.condition {
-            case .running:
+        if let job = status.job {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "play.fill").font(.system(size: 9)).foregroundStyle(FleetPalette.taxiway)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(status.job?.label ?? "Job").font(.data(12, weight: .semibold)).lineLimit(1)
+                    Text(job.label).font(.data(12, weight: .semibold)).lineLimit(1)
                     TimeLabel { Text(jobDetail(status)) }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-            case .available:
-                Text("Ready for work").font(.callout).foregroundStyle(.secondary)
-            case .checking:
-                Text("Waiting for its first check").font(.callout).foregroundStyle(.secondary)
-            default:
-                Text(status.detail ?? status.condition.title)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
             }
-            Spacer(minLength: 0)
         }
-        .frame(minHeight: 30, alignment: .topLeading)
+        if let reservation = worker.reservations.first(where: { $0.claim?.mode == "shared" }) {
+            Label("Shared reservation · \(reservation.label)", systemImage: "lock.fill")
+                .font(.callout).foregroundStyle(.secondary).lineLimit(2)
+        } else if status.job == nil && worker.availability.condition == .available && worker.availability.slots == nil {
+            Text("Ready for work").font(.callout).foregroundStyle(.secondary)
+        }
     }
 
     private func jobDetail(_ status: WorkerStatus) -> String {

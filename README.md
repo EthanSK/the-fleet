@@ -388,9 +388,13 @@ kernel admission inode with the shared readers, so they cannot overlap.
 target one shared job. Unscoped cancellation refuses to guess among shared
 jobs. Stale recovery needs exclusive admission and never kills a neighbour.
 `status` lists each shared job and its exact recovery target. The native app's
-Work tab lists simultaneous operations; ship cards identify an active shared
-job, and Overview uses the coordinator's capacity decision for its available
-ship count. No slot editor or multi-assignment ship-detail layout is added.
+Work tab lists simultaneous operations. The ship cards, sidebar, profile picker
+and Overview count use the same decision about new work. A shared reservation
+or running job can leave slots available. Full means the slots are occupied.
+Blocked means pending reports have reached the ship's limit, even if slots
+are free. Reports turn amber at four fifths of the limit or with one place
+left. Open a ship to see the reservations, reasons and pending job IDs.
+Recover beside a report requests a verified transfer of just that job.
 
 Status counts job/cache storage only within a shared five-second budget. Slow
 or failed size scans leave those sizes unknown while locks and recent results
@@ -412,8 +416,9 @@ an exact, marked stale Fleet job. The same bounded foreground check runs before
 managed-job admission and external reservation requests. This check can release
 an unverified managed reservation when the worker proves that job's cleanup
 is complete. External reservations and active managed work stay protected.
-Read-only discovery never cleans anything; no background watcher,
-retry queue, arbitrary app termination or service restart is installed.
+Read-only discovery never cleans anything. There is no background watcher.
+Managed admission and explicit maintenance can also retry a pending report
+as described below. Requesting an external reservation does not retry reports.
 
 Cleanup rechecks the observed job under the existing permanent kernel admission
 guard. Its supervisor, job group, upload and finalizer must be gone. A missing
@@ -494,7 +499,8 @@ HTTP runs over `~/.the-fleet/service.sock` (mode 0600), not an open TCP port.
 | GET /v1/state?fresh=1 | Ship observations and ownership |
 | POST /v1/submit | `{cwd, owner, request, machines?}` for one-time details |
 | POST /v1/submit/plan | `{cwd, request, machine?}` for a one-time source preview |
-| POST /v1/maintenance | `{machine?}` for foreground inspection and guarded stale-job cleanup |
+| POST /v1/maintenance | `{machine?}` for inspection, guarded stale-job cleanup and a possible report retry |
+| POST /v1/reports/recover | `{machine, fingerprint, jobId}` requests one verified report. HTTP 202 accepts the check. Read `reportRecovery` on the ship for its outcome. |
 | POST /v1/command | `{cwd, owner, argv}` for existing CLI operations |
 | GET /v1/operations/ID?offset=N | Poll output/result; also keeps job alive |
 | POST /v1/operations/ID/cancel | Idempotent cancellation; optional `{forceDisconnect: true}` explicitly disconnects SSH |
@@ -549,6 +555,24 @@ reservation, ship identity and exact live job again. A successful request
 means cancellation was requested. If the target cannot be verified, inspect
 `the-fleet status --machine SHIP` before using `the-fleet cancel --machine SHIP --job JOB`.
 Cancellation never releases a reservation on its own.
+
+A foreground check before a managed run or during `maintain` can start one
+automatic return per ship. The controller matches pending IDs to its last
+500 indexed runs by ship name and physical identity. It checks a rotating
+batch of up to eight candidates for finished cleanup. It attempts each
+eligible transfer once per coordinator session while the ID is remembered.
+The original result stays unchanged. An admission refused at the limit may
+need another attempt after the report arrives. Jobs are never resubmitted.
+
+State includes `pendingReportLimit`, `health.pendingArtifacts` and up to 500
+`health.pendingJobs` IDs. The ship's `reportRecovery` shows the last transfer
+and its destination or error. The app can request an older report explicitly.
+Both paths recheck the ship and job, require space for the archive and
+extraction, and verify the complete file set before acknowledging delivery.
+Recovered files and a receipt go under `returned.noindex/JOB` inside the
+controller's runs folder, outside normal run rotation. Manage these saved
+copies separately. If the job is missing from the index or the service has
+restarted after a failed transfer, ordinary CLI recovery is still available.
 
 If a declared report is missing, ordinary recovery keeps the archive.
 `the-fleet recover JOB --machine SHIP --allow-partial` saves the verified

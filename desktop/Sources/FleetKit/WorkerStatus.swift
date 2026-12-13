@@ -1,7 +1,6 @@
 // What a worker is doing, derived from the coordinator's own observation.
-// The coordinator decides availability; this only explains it. Precedence
-// follows what blocks new work first: no answer, this Mac, a running job, a
-// stale lock, a reservation, then the coordinator's admission findings.
+// Keep activity and admission separate. A running job or shared reservation
+// can coexist with spare capacity or a blocked return. Found and fixed by GPT-6.3 Astra.
 
 import Foundation
 
@@ -10,6 +9,8 @@ public enum WorkerCondition: String, Sendable, Equatable, CaseIterable {
     case available
     case running
     case reserved
+    case full
+    case blocked
     /// Not taking work because other heavy work (another chat's build) is running.
     case busy
     case unavailable
@@ -23,6 +24,8 @@ public enum WorkerCondition: String, Sendable, Equatable, CaseIterable {
         case .available: return "Available"
         case .running: return "Running"
         case .reserved: return "Reserved"
+        case .full: return "Full"
+        case .blocked: return "Blocked"
         case .busy: return "Busy"
         case .unavailable: return "Unavailable"
         case .unreachable: return "Unreachable"
@@ -34,13 +37,78 @@ public enum WorkerCondition: String, Sendable, Equatable, CaseIterable {
     public var rank: Int {
         switch self {
         case .running: return 0
-        case .reserved: return 1
+        case .reserved, .full, .blocked: return 1
         case .unavailable: return 2
         case .unreachable: return 3
         case .busy: return 4
         case .available: return 5
         case .checking: return 6
         case .dispatcher: return 7
+        }
+    }
+}
+
+/// Ethan's “full when full” refers to occupied job slots. A pending report
+/// can block a ship with empty slots. Found and fixed by GPT-6.3 Astra. — GPT-6.3 Astra
+public struct JobAvailability: Equatable, Sendable {
+    public let condition: WorkerCondition
+    public let reason: String?
+    public let slots: String?
+    public let pending: Int?
+    public let limit: Int?
+
+    public var atLimit: Bool {
+        guard let pending, let limit else { return false }
+        return pending >= limit
+    }
+
+    public var nearLimit: Bool {
+        guard let pending, let limit, pending > 0 else { return false }
+        return pending >= limit - max(1, limit / 5)
+    }
+
+    public init(_ observation: WorkerObservation?, activity: WorkerStatus, configuredLimit: Int? = nil) {
+        let capacity = observation?.capacity
+        let count = observation?.health?.pendingArtifacts
+        let cap = observation?.pendingReportLimit ?? configuredLimit
+        pending = count
+        limit = cap
+        slots = observation?.health == nil ? nil : capacity.map {
+            "\($0.free) of \($0.limit) \($0.limit == 1 ? "slot" : "slots") free"
+        }
+        guard let observation, observation.health != nil, activity.condition != .dispatcher else {
+            condition = activity.condition
+            reason = activity.detail
+            return
+        }
+        if observation.available {
+            condition = .available
+            reason = nil
+        } else if let count, let cap, count >= cap {
+            condition = .blocked
+            let needed = count - cap + 1
+            reason = "Recover \(needed) \(needed == 1 ? "report" : "reports") to take new jobs."
+        } else if let lock = ([observation.health?.lock].compactMap { $0 } + (observation.health?.sharedLocks ?? [])).first(where: { $0.state == "stale" }) {
+            condition = .unavailable
+            reason = "Stale lock from job \(lock.jobId ?? "unknown")."
+        } else if capacity?.draining == true {
+            condition = .reserved
+            reason = "Waiting for jobs to finish before maintenance."
+        } else if observation.reservation?.kind == "external" {
+            condition = .reserved
+            reason = "Reserved for \(observation.reservation?.label ?? "other work")."
+        } else if let capacity, capacity.limit > 0, capacity.used >= capacity.limit {
+            condition = .full
+            reason = nil
+        } else if observation.health?.lock?.state == "busy" || observation.reservation?.kind == "managed" {
+            condition = .busy
+            reason = "This job needs the whole ship."
+        } else if activity.condition == .reserved && capacity == nil && observation.reasons.isEmpty {
+            condition = .reserved
+            reason = activity.detail
+        } else {
+            condition = activity.condition == .busy ? .busy : .unavailable
+            reason = observation.reasons.first ?? activity.detail
         }
     }
 }

@@ -41,10 +41,19 @@ fr_is_job_id() {
 # Extraction of the existing supervisor.sh pending-archive count. Preflight
 # now shares this observation; the supervisor still checks again at admission.
 fr_pending_archive_count() {
-  local _pending=0 _marker
+  local _pending=0 _marker _pending_id
   for _marker in "$FR_ROOT"/jobs/*/artifacts.pending; do
-    [ -f "$_marker" ] && _pending=$((_pending + 1))
+    [ -f "$_marker" ] || continue
+    _pending=$((_pending + 1))
+    if [ "${1:-}" = list ] && [ "$_pending" -le 500 ]; then
+      _pending_id=${_marker%/*}
+      _pending_id=${_pending_id##*/}
+      if fr_is_job_id "$_pending_id" && [ "${#_pending_id}" -le 200 ]; then
+        printf 'pending_job=%s\n' "$_pending_id"
+      fi
+    fi
   done
+  [ "${1:-}" != list ] || printf 'pending_artifacts='
   printf '%s\n' "$_pending"
 }
 

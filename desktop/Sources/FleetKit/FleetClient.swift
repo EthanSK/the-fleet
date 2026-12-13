@@ -93,9 +93,14 @@ public protocol FleetAPI: Sendable {
     func runs(limit: Int) async throws -> RunList
     func runDetail(jobID: String) async throws -> RunDetail
     func recoverManagedReservations(workerID: String?) async throws -> [String]
+    func recoverReport(workerID: String, fingerprint: String, jobID: String) async throws
 }
 
 public extension FleetAPI {
+    func recoverReport(workerID: String, fingerprint: String, jobID: String) async throws {
+        throw FleetAPIError.serviceOutdated
+    }
+
     /// Existing embedders can keep read-only controller settings support.
     func updateControllerSettings(_ body: [String: JSONValue]) async throws -> FleetConfiguration {
         throw FleetAPIError.serviceOutdated
@@ -244,6 +249,13 @@ public struct LiveFleetClient: FleetAPI {
 
     public func runDetail(jobID: String) async throws -> RunDetail {
         try await request("GET", "/v1/runs/\(Self.component(jobID))")
+    }
+
+    public func recoverReport(workerID: String, fingerprint: String, jobID: String) async throws {
+        struct Response: Decodable { let accepted: Bool }
+        let _: Response = try await request("POST", "/v1/reports/recover", body: [
+            "machine": .string(workerID), "fingerprint": .string(fingerprint), "jobId": .string(jobID)
+        ])
     }
 
     public func recoverManagedReservations(workerID: String? = nil) async throws -> [String] {

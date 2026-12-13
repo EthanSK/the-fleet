@@ -115,6 +115,7 @@ export interface RunIndexEntry {
   readonly abort?: RunAbort | null;
   readonly summary: string;
   readonly machineId: string;
+  readonly machineFingerprint?: string;
   readonly finishedAt: string;
   readonly operationId?: string;
   readonly owner?: string;
@@ -143,11 +144,20 @@ function readIndex(paths: StatePaths): RunIndexEntry[] {
   }
 }
 
+/** A remote marker alone cannot authorize collecting another controller's
+ * work. Old entries without physical identity stay manual. — GPT-6.3 Astra */
+export function matchingPendingRuns(paths: StatePaths, machineId: string, fingerprint: string, pending: readonly string[]): string[] {
+  const candidates = new Set(pending);
+  return readIndex(paths).filter(entry => entry.machineId === machineId && entry.machineFingerprint === fingerprint
+    && candidates.has(entry.jobId)).map(entry => entry.jobId);
+}
+
 /** Records where a managed run's receipt lives. Best effort: never changes the run's result. */
 export function recordRun(paths: StatePaths, result: RunResult, context: { readonly operationId: string; readonly owner: string }): void {
   const { receipt } = result;
   const entry: RunIndexEntry = {
     jobId: receipt.jobId, receiptPath: result.receiptPath, project: receipt.project, profile: receipt.profile,
+    ...(receipt.machine.fingerprint ? { machineFingerprint: receipt.machine.fingerprint } : {}),
     outcome: receipt.outcome, abort: receipt.abort ?? null, summary: receipt.summary, machineId: receipt.machine.id, finishedAt: receipt.timing.finishedAt,
     operationId: context.operationId, owner: context.owner,
     jobSeconds: receipt.timing.jobSeconds, sourceDigest: receipt.source.digest,

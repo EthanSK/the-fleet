@@ -36,8 +36,8 @@ public enum FleetPalette {
         switch condition {
         case .available: return cleared
         case .running: return taxiway
-        case .reserved, .busy: return hold
-        case .unavailable, .unreachable: return stop
+        case .reserved, .busy, .full: return hold
+        case .unavailable, .unreachable, .blocked: return stop
         case .checking, .dispatcher: return idle
         }
     }

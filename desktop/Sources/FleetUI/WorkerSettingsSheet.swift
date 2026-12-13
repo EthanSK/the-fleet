@@ -253,7 +253,7 @@ struct WorkerSettingsSheet: View {
                         Button("Use defaults") { heavyText = defaults.joined(separator: ", ") }.buttonStyle(.link)
                     }
                 }
-                Stepper("Finished job folders kept: \(draft?.limits.keepJobs ?? 0)", value: binding(\.limits.keepJobs, fallback: 20), in: 1...500)
+                Stepper("Finished folders and pending report limit: \(draft?.limits.keepJobs ?? 0)", value: binding(\.limits.keepJobs, fallback: 20), in: 1...500)
                 LabeledContent("Upload time limit") {
                     HStack { TextField("", value: binding(\.limits.uploadTimeoutMinutes, fallback: 15), format: .number).frame(width: 70); Text("minutes") }
                 }

@@ -52,6 +52,7 @@ export interface PreflightReport {
   readonly rootExists: boolean;
   /** Unacknowledged result archives; separate from active job slots. */
   readonly pendingArtifacts?: number;
+  readonly pendingJobs?: readonly string[];
   readonly diskFreeBytes?: number;
   readonly memTotalBytes?: number;
   readonly memAvailableBytes?: number;
@@ -107,6 +108,7 @@ export function parsePreflight(text: string): PreflightReport {
   const sharedWorkloads: Record<string, 'standard' | 'e2e'> = {};
   const managedPgids: number[] = [];
   const releasedJobs: string[] = [];
+  const pendingJobs = new Set<string>();
   for (const line of text.split('\n')) {
     const equals = line.indexOf('=');
     if (equals <= 0) continue;
@@ -120,6 +122,8 @@ export function parsePreflight(text: string): PreflightReport {
       if (id && (workload === 'standard' || workload === 'e2e')) sharedWorkloads[id] = workload;
     } else if (key === 'managed_pgid') {
       if (/^[1-9][0-9]*$/.test(value)) managedPgids.push(Number(value));
+    } else if (key === 'pending_job') {
+      if (pendingJobs.size < 500 && /^[a-z0-9][a-z0-9-]{0,199}$/.test(value)) pendingJobs.add(value);
     } else if (key === 'released_job') {
       if (/^[a-z0-9][a-z0-9-]*$/.test(value)) releasedJobs.push(value);
     } else if (key === 'tool') {
@@ -172,7 +176,7 @@ export function parsePreflight(text: string): PreflightReport {
     ...renamed('os_version', 'osVersion'),
     ...(bashVersion ? { bashVersion } : {}),
     rootExists: values.get('root_exists') === '1',
-    ...(pendingArtifacts !== undefined && Number.isInteger(pendingArtifacts) && pendingArtifacts >= 0 ? { pendingArtifacts } : {}),
+    ...(pendingArtifacts !== undefined && Number.isInteger(pendingArtifacts) && pendingArtifacts >= 0 ? { pendingArtifacts, pendingJobs: [...pendingJobs] } : {}),
     ...(diskFreeKiB === undefined ? {} : { diskFreeBytes: diskFreeKiB * 1024 }),
     ...(memTotalBytes === undefined ? {} : { memTotalBytes }),
     ...(memAvailableBytes === undefined ? {} : { memAvailableBytes }),

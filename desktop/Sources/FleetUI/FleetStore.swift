@@ -68,6 +68,15 @@ public struct WorkerItem: Identifiable, Equatable {
     public let kind: DeviceKind
     public let isDefault: Bool
 
+    public var reservations: [Reservation] {
+        let leases = observation?.assignments ?? status.reservation.map { [$0] } ?? []
+        return leases.filter { $0.kind == "external" || $0.state != "active" }
+    }
+
+    public var availability: JobAvailability {
+        JobAvailability(observation, activity: status, configuredLimit: settings?.limits.keepJobs)
+    }
+
     public var health: WorkerHealth? { observation?.health }
 
     public var systemName: String? {
@@ -656,6 +665,13 @@ public final class FleetStore {
         try await client.cancel(operationID: operationID)
         lastFetched[.operations] = nil
         lastFetched[.state] = nil
+    }
+
+    public func recoverReport(workerID: String, fingerprint: String, jobID: String) async throws {
+        let version = connectionVersion
+        try await client.recoverReport(workerID: workerID, fingerprint: fingerprint, jobID: jobID)
+        guard version == connectionVersion else { throw CancellationError() }
+        do { try await loadState(fresh: true) } catch { record(error, for: .state) }
     }
 
     public func recoverManagedReservations(workerID: String) async throws -> [String] {

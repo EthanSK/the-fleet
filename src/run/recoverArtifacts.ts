@@ -1,7 +1,7 @@
 // Recovery reuses the same framed stream, archive verification and ACK contract.
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, statfsSync } from 'node:fs';
 import { FleetError, usageError } from '../errors.ts';
 import { ensurePrivateDir, type StatePaths } from '../paths.ts';
 import { recoveryCommand } from '../remote/remoteScripts.ts';
@@ -16,7 +16,7 @@ export class NoRetainedArchiveError extends FleetError {
 }
 
 export async function recoverArtifacts(paths: StatePaths, transport: Transport, machine: Machine, jobId: string,
-  status?: (line: string) => void, options: { allowPartial?: boolean } = {}): Promise<string> {
+  status?: (line: string) => void, options: { allowPartial?: boolean; automatic?: boolean } = {}): Promise<string> {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(jobId)) throw usageError('Invalid job id.');
   const parent = join(paths.runsDir, jobId);
   ensurePrivateDir(parent);
@@ -27,7 +27,9 @@ export async function recoverArtifacts(paths: StatePaths, transport: Transport, 
   const archive = join(directory, 'archive.tar.part');
   let session: JobSession;
   try {
-    session = new JobSession(transport, recoveryCommand(machine, jobId), 'recovery', { onJobStdout: () => {}, onStderr: () => {} });
+    const disk = options.automatic ? statfsSync(directory) : undefined;
+    const budget = disk ? Math.max(0, Math.floor((disk.bavail * disk.bsize - 1024 ** 3) / 2)) : undefined;
+    session = new JobSession(transport, recoveryCommand(machine, jobId, budget), 'recovery', { onJobStdout: () => {}, onStderr: () => {} });
   } catch (error) {
     rmSync(directory, { recursive: true, force: true });
     throw error;

@@ -38,6 +38,22 @@ public struct WorkerObservation: Codable, Sendable, Equatable, Identifiable {
     public let reservation: Reservation?
     /// All claims for the physical worker, including claims made through aliases.
     public let assignments: [Reservation]?
+    public let capacity: JobCapacity?
+    public let pendingReportLimit: Int?
+    public let reportRecovery: ReportRecovery?
+}
+
+public struct JobCapacity: Codable, Sendable, Equatable {
+    public let limit: Int
+    public let used: Int
+    public let free: Int
+    public let draining: Bool
+}
+
+public struct ReportRecovery: Codable, Sendable, Equatable {
+    public let jobId: String
+    public let state: String
+    public let detail: String
 }
 
 public struct WorkerHealth: Codable, Sendable, Equatable {
@@ -67,12 +83,15 @@ public struct WorkerHealth: Codable, Sendable, Equatable {
     public let heavy: [HeavyProcess]?
     public let lock: LockState?
     public let sharedLocks: [LockState]?
+    public let pendingArtifacts: Int?
+    public let pendingJobs: [String]?
 
     public init(complete: Bool = true, os: String? = nil, arch: String? = nil, host: String? = nil, user: String? = nil, bashVersion: String? = nil,
                 fingerprint: String? = nil, model: String? = nil, cpuBrand: String? = nil, osVersion: String? = nil, rootExists: Bool? = true,
                 diskFreeBytes: Double? = nil, memTotalBytes: Double? = nil, memAvailableBytes: Double? = nil, memPressureLevel: Int? = nil,
                 swapUsedMiB: Double? = nil, cpuCount: Int? = nil, loadAverage: [Double]? = nil, guiSession: Bool? = nil, bsdtar: Bool? = true,
-                missingBaseTools: [String]? = [], tools: [String: Bool]? = [:], heavy: [HeavyProcess]? = [], lock: LockState? = LockState(state: "free"), sharedLocks: [LockState]? = nil) {
+                missingBaseTools: [String]? = [], tools: [String: Bool]? = [:], pendingArtifacts: Int? = nil, pendingJobs: [String]? = nil, heavy: [HeavyProcess]? = [], lock: LockState? = LockState(state: "free"), sharedLocks: [LockState]? = nil) {
+        self.pendingArtifacts = pendingArtifacts; self.pendingJobs = pendingJobs
         self.complete = complete; self.os = os; self.arch = arch; self.host = host; self.user = user; self.bashVersion = bashVersion
         self.fingerprint = fingerprint; self.model = model; self.cpuBrand = cpuBrand; self.osVersion = osVersion; self.rootExists = rootExists
         self.diskFreeBytes = diskFreeBytes; self.memTotalBytes = memTotalBytes; self.memAvailableBytes = memAvailableBytes
@@ -134,6 +153,10 @@ public struct Reservation: Codable, Sendable, Equatable, Identifiable {
     public let state: String
     /// Loopback ssh forwards the coordinator holds for this reservation; absent from older services and reservations without forwards.
     public let forwarding: ReservationForwarding?
+    public let claim: Claim?
+    public struct Claim: Codable, Sendable, Equatable {
+        public let mode: String
+    }
 }
 
 public struct ReservationForwarding: Codable, Sendable, Equatable {

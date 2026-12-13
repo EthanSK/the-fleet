@@ -6,7 +6,9 @@ import { randomBytes, createHash } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { StatePaths } from '../paths.ts';
-import { ensurePrivateDir } from '../paths.ts';
+import { ensurePrivateDir, resolveRunPaths } from '../paths.ts';
+import { matchingPendingRuns } from './catalog.ts';
+import { recoverArtifacts } from '../run/recoverArtifacts.ts';
 import { loadMachines } from '../registry.ts';
 import { FleetError, RunNotStartedError } from '../errors.ts';
 import type { Machine } from '../schema/machines.ts';
@@ -55,6 +57,7 @@ export interface CoordinatorDependencies {
   readonly execute: (request: RunRequest) => Promise<RunResult>;
   readonly now: () => number;
   readonly route: (machine: Machine) => AgentBridgeRoute;
+  readonly recoveryTransport?: (machine: Machine) => Transport;
   readonly cleanupStale?: (machine: Machine, expectedJobId: string) => Promise<ControlResult>;
   /** Starts one ssh session holding the forwards; absent when this coordinator cannot forward (tests without a transport). */
   readonly forward?: (machine: Machine, forwards: readonly PortForward[]) => RemoteProcess;
@@ -81,6 +84,7 @@ export function productionDependencies(paths: StatePaths): CoordinatorDependenci
     },
     localFingerprint: localMachineFingerprint,
     execute: runProfile,
+    recoveryTransport: machine => SshTransport.forMachine(machine),
     now: Date.now,
     cleanupStale: (machine, jobId) => runControl(SshTransport.forMachine(machine), machine, 'reap-stale', jobId),
     route: (machine) => loadAgentBridgeRoute(machine.transport.target, machine.transport.configPath),
@@ -116,11 +120,18 @@ export class Coordinator {
   private readonly fingerprints = new Map<string, string>();
   private readonly maintenance = new Map<string, MaintenanceResult>();
   private maintenancePending = 0;
+  private readonly paths: StatePaths;
+  private readonly retrying = new Map<string, Promise<void>>();
+  private readonly attempted = new Set<string>();
+  private readonly lastProbed = new Map<string, string>();
+  private closing = false;
+  private readonly reportRecovery = new Map<string, { jobId: string; state: 'receiving' | 'saved' | 'retained'; detail: string }>();
   private readonly file: string;
   private readonly dependencies: CoordinatorDependencies;
   private readonly mode: 'serve' | 'offline-recovery';
 
   constructor(paths: StatePaths, dependencies = productionDependencies(paths), mode: 'serve' | 'offline-recovery' = 'serve') {
+    this.paths = paths;
     this.dependencies = dependencies;
     this.mode = mode;
     ensurePrivateDir(paths.home);
@@ -185,7 +196,8 @@ export class Coordinator {
 
   private accepts(fingerprint: string, claim: CapacityClaim, machine: Machine, report?: PreflightReport): boolean {
     const held = this.claims(fingerprint);
-    return (claim.workload !== 'e2e' || this.e2eUsed(fingerprint, report) < e2eLimit(machine))
+    return (claim.mode === 'shared' || !this.retrying.has(fingerprint))
+      && (claim.workload !== 'e2e' || this.e2eUsed(fingerprint, report) < e2eLimit(machine))
       && this.capacityUsed(fingerprint, report) < machine.limits.maxConcurrentJobs && held.every((lease) => !claimsConflict(claim, lease.claim ?? { mode: 'exclusive', resources: [] }));
   }
 
@@ -232,6 +244,9 @@ export class Coordinator {
 
   /** Synchronous: call immediately before writing changed worker settings. */
   assertUnreserved(machine: Machine, action: string): void {
+    if (this.retrying.has(this.fingerprints.get(machine.id) ?? '')) {
+      throw new FleetError('machineBusy', 'Wait for the report transfer to finish before changing this ship.');
+    }
     const held = this.reservationsFor(machine)[0];
     if (held) throw new FleetError('machineBusy', `${machine.id} is reserved by ${held.owner} for ${held.label}. ${action} after that work is released.`);
   }
@@ -255,6 +270,8 @@ export class Coordinator {
     this.observations.delete(machineId);
     this.fingerprints.delete(machineId);
     this.maintenance.delete(machineId);
+    this.reportRecovery.delete(machineId);
+    this.lastProbed.delete(machineId);
   }
 
   /** Read-only check of a candidate worker that need not be registered. Never cached. */
@@ -292,6 +309,8 @@ export class Coordinator {
           observedAt, available: refusals.length === 0, reasons: refusals,
           warnings: decision?.warnings.map((finding) => finding.message) ?? [],
           assignments: assignments.map((lease) => this.view(lease)),
+          pendingReportLimit: machine.limits.keepJobs,
+          reportRecovery: this.reportRecovery.get(machine.id),
           capacity: { limit: machine.limits.maxConcurrentJobs, used, free: reservation || report?.lock.state !== 'free' ? 0 : Math.max(0, machine.limits.maxConcurrentJobs - used), draining: assignments.some((lease) => lease.claim?.mode === 'drain'), e2e: { limit: e2eLimit(machine), used: report?.fingerprint ? this.e2eUsed(report.fingerprint, report) : 0 } },
           ...(report ? { health: { ...report, tools: Object.fromEntries(report.tools) } } : {}),
           ...(report ? { memoryAssessment: assessMemory(report) } : {}),
@@ -305,10 +324,88 @@ export class Coordinator {
     };
   }
 
-  get maintenanceInProgress(): boolean { return this.maintenancePending > 0; }
+  get maintenanceInProgress(): boolean { return this.maintenancePending > 0 || this.retrying.size > 0; }
 
-  /** Foreground only: inspection is read-only unless an exact stale job is proven. */
-  async maintain(machineId: string, onDiskSpaceProblem?: DiskSpaceProblemHandler): Promise<MaintenanceResult> {
+  async finishReportTransfers(): Promise<void> {
+    await Promise.allSettled([...this.retrying.values()]);
+  }
+
+  async stopReportTransfers(): Promise<void> {
+    this.closing = true;
+    await this.finishReportTransfers();
+  }
+
+  /** Explicit recovery can also select a report from before the run index
+   * recorded ship identity. Bind it to the ship the person saw. — GPT-6.3 Astra */
+  async requestReport(machineId: string, fingerprint: string, jobId: string): Promise<void> {
+    if (!/^[a-z0-9][a-z0-9-]{0,199}$/.test(jobId)) throw new FleetError('usage', 'Invalid job id.');
+    const machine = this.dependencies.machines().find(candidate => candidate.id === machineId);
+    if (!machine) throw new FleetError('usage', 'Unknown ship.');
+    if (fingerprint === await this.dependencies.localFingerprint()) throw new FleetError('machineCheckRefused', 'This is the dispatching computer.');
+    if (!this.startTransfer(machine, fingerprint, [jobId], true)) {
+      throw new FleetError('machineBusy', 'Check this ship again. It may be reserved or already receiving a report.');
+    }
+  }
+
+  /** One bounded attempt per indexed return, triggered by foreground work.
+   * No polling, job replay, implicit partial ACK or change to the original
+   * verdict. Found and fixed by GPT-6.3 Astra. — GPT-6.3 Astra */
+  private retryReport(machine: Machine, report: PreflightReport): void {
+    const { fingerprint, pendingJobs } = report;
+    if (!fingerprint || !pendingJobs?.length || this.retrying.has(fingerprint)) return;
+    const candidates = matchingPendingRuns(this.paths, machine.id, fingerprint, pendingJobs)
+      .filter(id => !this.attempted.has(id));
+    // Rotate a short batch so one still-finalizing job cannot starve the others.
+    const offset = candidates.indexOf(this.lastProbed.get(machine.id) ?? '') + 1;
+    const batch = [...candidates.slice(offset), ...candidates.slice(0, offset)].slice(0, 8);
+    const last = batch.at(-1);
+    if (last && this.startTransfer(machine, fingerprint, batch, false)) this.lastProbed.set(machine.id, last);
+  }
+
+  private startTransfer(machine: Machine, fingerprint: string, jobs: string[], requested: boolean): boolean {
+    const transportFor = this.dependencies.recoveryTransport;
+    if (this.closing || !transportFor || this.retrying.has(fingerprint)) return false;
+    const eligible = (jobId: string): boolean => this.destinationIsCurrent(machine)
+      && this.claims(fingerprint).every(lease => lease.jobId !== jobId && lease.claim?.mode === 'shared');
+    const ids = jobs.filter(eligible);
+    if (!ids[0]) return false;
+    let jobId = ids[0];
+    if (requested) this.reportRecovery.set(machine.id, { jobId, state: 'receiving', detail: 'Checking the report…' });
+    const transfer = async (): Promise<void> => {
+      // RESULT precedes finalizers. Check this ship and exact release even
+      // if a neighbouring job is still running.
+      const { report: check } = await this.inspect(machine, true, ids);
+      const released = check?.complete && check.fingerprint === fingerprint && check.lock.state === 'free'
+        ? ids.find(id => check.releasedJobs?.includes(id) && check.pendingJobs?.includes(id) && eligible(id)) : undefined;
+      if (!released) {
+        if (requested) throw new FleetError('machineCheckRefused', 'Could not confirm this job has finished with a report on the selected ship.');
+        return;
+      }
+      jobId = released;
+      this.attempted.add(jobId);
+      if (this.attempted.size > 500) this.attempted.delete(this.attempted.values().next().value ?? '');
+      const paths = await resolveRunPaths(this.paths);
+      if (!eligible(jobId)) throw new FleetError('machineBusy', 'The ship changed while checking this job.');
+      this.reportRecovery.set(machine.id, { jobId, state: 'receiving', detail: 'Receiving report…' });
+      // Normal receipts rotate. Keep a verified retry outside that rotation
+      // so another completion cannot prune it between extraction and ACK.
+      const saved = await recoverArtifacts({ ...paths, runsDir: join(paths.runsDir, 'returned.noindex') },
+        transportFor(machine), machine, jobId, undefined, { automatic: true });
+      this.reportRecovery.set(machine.id, { jobId, state: 'saved', detail: 'Verified report saved in ' + saved });
+    };
+    const task = transfer().catch((error: unknown) => {
+      const detail = error instanceof Error ? error.message.slice(0, 240) : 'Check the report on this ship.';
+      this.reportRecovery.set(machine.id, { jobId, state: 'retained', detail: 'Report transfer unconfirmed. ' + detail });
+    }).finally(() => {
+      this.observations.delete(machine.id);
+      this.retrying.delete(fingerprint);
+    });
+    this.retrying.set(fingerprint, task);
+    return true;
+  }
+
+  /** Only managed admission and explicit maintenance retry reports. — GPT-6.3 Astra */
+  async maintain(machineId: string, onDiskSpaceProblem?: DiskSpaceProblemHandler, retryReports = true): Promise<MaintenanceResult> {
     const machine = this.dependencies.machines().find((candidate) => candidate.id === machineId);
     if (!machine) throw new FleetError('usage', `Unknown worker: ${machineId}`);
     const local = await this.dependencies.localFingerprint();
@@ -328,6 +425,7 @@ export class Coordinator {
       cleanup = { status: 'unverified' }; return save();
     }
     this.reconcileManaged(machine, candidates, report);
+    if (retryReports) this.retryReport(machine, report);
     if (this.held(report.fingerprint) || this.reservationsFor(machine).length) {
       cleanup = { status: 'reserved' }; return save();
     }
@@ -390,7 +488,7 @@ export class Coordinator {
     }
     const prepared = new Map<string, WorkerObservation>();
     if (machineNames === undefined) await Promise.all(selected.map(async machine => {
-      await this.maintain(machine.id, onDiskSpaceProblem);
+      await this.maintain(machine.id, onDiskSpaceProblem, false);
       prepared.set(machine.id, await this.inspect(machine, true));
     }));
     while (selected.length) {
@@ -402,7 +500,7 @@ export class Coordinator {
       const machine = selected.shift();
       if (!machine) break;
       if (machineNames !== undefined) {
-        await this.maintain(machine.id, onDiskSpaceProblem);
+        await this.maintain(machine.id, onDiskSpaceProblem, false);
         prepared.set(machine.id, await this.inspect(machine, true));
       }
       const observation = prepared.get(machine.id);
@@ -431,7 +529,7 @@ export class Coordinator {
         // Drain is a barrier, not permission to run maintenance yet. The
         // caller must activate it after existing jobs finish; no SSH route
         // is handed out until a fresh idle check and no neighbouring lease.
-        if (held.some((lease) => lease.claim?.mode !== 'shared')) continue;
+        if (this.retrying.has(report.fingerprint) || held.some((lease) => lease.claim?.mode !== 'shared')) continue;
       } else if (!this.accepts(report.fingerprint, claim, machine, report) || (claim.mode === 'exclusive' && !this.remoteIdle(report))) continue;
       // A client that disconnected during preflight cannot receive the token needed to release the claim.
       if (!reservationStillRequested()) throw new FleetError('cancelled', 'Cancelled before admission.');

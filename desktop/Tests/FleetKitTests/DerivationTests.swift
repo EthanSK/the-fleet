@@ -32,6 +32,38 @@ enum Observations {
 }
 
 final class WorkerStatusTests: XCTestCase {
+    func testAdmissionIsSeparateFromTheJobAndSharedReservation() throws {
+        func check(_ available: Bool, used: Int, reports: Int, running: Bool = false,
+                   draining: Bool = false, reason: String = "") throws -> JobAvailability {
+            let lock = running ? #"{"state":"busy","label":"example/test","jobId":"demo"}"# : "null"
+            let json = #"""
+            {"id":"desk","aliases":[],"observedAt":"now","available":\#(available),
+             "reasons":\#(Observations.encode(reason.isEmpty ? [] : [reason])),"warnings":[],
+             "capacity":{"limit":12,"used":\#(used),"free":\#(12-used),"draining":\#(draining)},
+             "pendingReportLimit":20,
+             "health":{"complete":true,"pendingArtifacts":\#(reports),"lock":{"state":"free"},"sharedLocks":[\#(running ? lock : "")]}}
+            """#
+            let worker = try JSONDecoder().decode(WorkerObservation.self, from: Data(json.utf8))
+            let activity = WorkerStatus.derive(worker, reservations: [Observations.reservation(kind: "external", state: "unverified")], operations: [])
+            XCTAssertEqual(activity.condition, running ? .running : .reserved)
+            return JobAvailability(worker, activity: activity)
+        }
+        let ready = try check(true, used: 1, reports: 19)
+        XCTAssertEqual(ready.condition, .available)
+        XCTAssertEqual(ready.slots, "11 of 12 slots free")
+        XCTAssertTrue(ready.nearLimit)
+        XCTAssertFalse(ready.atLimit)
+        XCTAssertNil(ready.reason)
+        XCTAssertEqual(try check(true, used: 2, reports: 0, running: true).condition, .available)
+        XCTAssertEqual(try check(false, used: 12, reports: 0, running: true).condition, .full)
+        XCTAssertEqual(try check(false, used: 1, reports: 0, draining: true).condition, .reserved)
+        XCTAssertEqual(try check(false, used: 1, reports: 0, reason: "Low disk").reason, "Low disk")
+        let blocked = try check(false, used: 1, reports: 20)
+        XCTAssertEqual(blocked.condition, .blocked)
+        XCTAssertEqual(blocked.reason, "Recover 1 report to take new jobs.")
+        XCTAssertEqual(try check(false, used: 2, reports: 21, running: true).reason, "Recover 2 reports to take new jobs.")
+    }
+
     func testNoObservationYetIsChecking() {
         XCTAssertEqual(WorkerStatus.derive(nil, reservations: [], operations: []).condition, .checking)
     }

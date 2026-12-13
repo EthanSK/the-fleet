@@ -173,6 +173,16 @@ final class ClientContractTests: XCTestCase {
         XCTAssertEqual(stub.last?.path, "/v1/operations/0123456789abcdef01234567?offset=4&observe=1")
     }
 
+    func testReportRecoveryTargetsOnlyTheSelectedJobAndPhysicalShip() async throws {
+        let stub = StubTransport()
+        stub.reply("/v1/reports/recover", #"{"accepted":true}"#)
+        try await LiveFleetClient(transport: stub).recoverReport(workerID: "desk", fingerprint: "physical", jobID: "selected")
+        XCTAssertEqual(stub.last?.method, "POST")
+        XCTAssertEqual(stub.last?.path, "/v1/reports/recover")
+        let body = try JSONSerialization.jsonObject(with: Data(try XCTUnwrap(stub.last?.body).utf8)) as? [String: String]
+        XCTAssertEqual(body, ["machine": "desk", "fingerprint": "physical", "jobId": "selected"])
+    }
+
     func testRecoveryTargetsOneWorkerAndKeepsTheGlobalRouteAvailable() async throws {
         let stub = StubTransport()
         stub.reply("/v1/recover", #"{"released":[]}"#)

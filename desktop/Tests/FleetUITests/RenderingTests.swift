@@ -118,6 +118,19 @@ final class RenderingTests: XCTestCase {
         let workers = store.workers
         let available = WorkerItem(id: "studio", settings: nil, observation: decode(WorkerObservation.self, #"{"id":"studio","aliases":[],"observedAt":"2026-11-01T22:09:50.000Z","available":true,"reasons":[],"warnings":[],"health":{"complete":true,"os":"Darwin","model":"Mac13,1","cpuBrand":"Apple M1 Max","osVersion":"15.6","diskFreeBytes":43049885696,"memTotalBytes":34359738368,"memAvailableBytes":15249506304,"memPressureLevel":1,"cpuCount":10,"loadAverage":[1.44,1.82,1.97],"lock":{"state":"free"}}}"#),
                                    status: WorkerStatus(condition: .available, detail: nil, job: nil, reservation: nil), kind: .macStudio, isDefault: false)
+        let capacities = HStack(alignment: .top, spacing: 16) {
+            ForEach([19, 20, 0], id: \.self) { count in
+                let observation = decode(WorkerObservation.self, #"""
+                {"id":"laptop","aliases":[],"observedAt":"2026-11-01T22:09:50.000Z","available":\#(count == 19),
+                 "reasons":[],"warnings":[],"pendingReportLimit":20,
+                 "capacity":{"limit":12,"used":\#(count == 0 ? 12 : 1),"free":\#(count == 0 ? 0 : 11),"draining":false},
+                 "assignments":[{"id":"slot","machineId":"laptop","fingerprint":"fixture","owner":"app","label":"Home test environment","kind":"external","createdAt":"now","state":"unverified","claim":{"mode":"shared"}}],
+                 "health":{"complete":true,"model":"MacBookPro18,2","os":"Darwin","cpuBrand":"Apple M1 Max","cpuCount":10,"loadAverage":[1,2,3],"pendingArtifacts":\#(count),"lock":{"state":"free"}}}
+                """#)
+                let worker = WorkerItem(id: "laptop", settings: nil, observation: observation, status: WorkerStatus.derive(observation, reservations: [], operations: []), kind: .macStudio, isDefault: false)
+                DeviceCard(worker: worker, limits: nil, now: Date.init).frame(width: count == 19 ? 290 : 340)
+            }
+        }
         let board = VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 16) {
                 ForEach(workers + [available]) { worker in
@@ -146,6 +159,7 @@ final class RenderingTests: XCTestCase {
         }
         for scheme in [ColorScheme.light, .dark] {
             try write(board, "faceplates", scheme: scheme)
+            try write(capacities, "capacity", scheme: scheme)
             try write(WorkerDetailView(store: store, workerID: "desk").frame(width: 980), "worker-detail", scheme: scheme)
             try write(OverviewView(store: store).frame(width: 1100), "overview", scheme: scheme)
             try write(LocationSettings(store: store, preferences: store.preferences).frame(width: 600), "locations", scheme: scheme)

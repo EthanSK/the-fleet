@@ -162,7 +162,7 @@ struct RunProfileSheet: View {
                         Text(project?.defaultMachine.map { "Project ship (\($0))" } ?? "Automatic").tag(String?.none)
                         Divider()
                         ForEach(store.workers) { item in
-                            Text("\(item.id) — \(item.status.condition.title)").tag(Optional(item.id))
+                            Text("\(item.id) — \(item.availability.condition.title)").tag(Optional(item.id))
                         }
                     }
                 } footer: {

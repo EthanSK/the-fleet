@@ -11,7 +11,8 @@ import signal
 import stat
 import sys
 
-root, job_id = sys.argv[1:]
+root, job_id = sys.argv[1:3]
+automatic_budget = int(sys.argv[3]) if len(sys.argv) == 4 else None
 if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', job_id):
     sys.exit(64)
 job = Path(root) / 'jobs' / job_id
@@ -44,6 +45,17 @@ else:
 size = os.fstat(source.fileno()).st_size
 if not 1 <= limit <= 8192 * 1024 * 1024 or size > limit + 1048576:
     sys.exit(1)
+if automatic_budget is not None:
+    # Hold incomplete sets for explicit partial recovery. Check before
+    # streaming since an interrupted return can be several gigabytes.
+    if size > automatic_budget or limit > automatic_budget:
+        print('@@FR ERROR Not enough space for automatic recovery.', flush=True)
+        sys.exit(1)
+    paths = {line.split('  ', 1)[1].removeprefix('./') for line in (job / 'meta/artifact-hashes').read_text().splitlines()
+             if '  ' in line and not line.startswith('\\')}
+    if not paths or not all(any(path == name or path.startswith(name + '/') for path in paths) for name in roots):
+        print('@@FR ERROR Some files are missing. Review the incomplete report.', flush=True)
+        sys.exit(1)
 metadata = {'roots': roots, 'maxBytes': limit}
 original = job / 'meta/max-artifact-kb.original'
 if os.path.lexists(original):

@@ -12,6 +12,8 @@ struct WorkerDetailView: View {
     @State private var confirmingCancel = false
     @State private var actionMessage: String?
     @State private var recovering = false
+    @State private var startingReport = false
+    @State private var reportError: String?
 
     var body: some View {
         if let worker = store.worker(workerID) {
@@ -48,7 +50,9 @@ struct WorkerDetailView: View {
                     NoticeLine(text: actionMessage, symbol: "info.circle.fill", tint: FleetPalette.taxiway)
                 }
                 if let job = worker.status.job { nowCard(worker, job) }
-                if worker.status.condition == .reserved, let reservation = worker.status.reservation { reservationCard(worker, reservation) }
+                ForEach(worker.reservations) { reservation in
+                    reservationCard(worker, reservation)
+                }
                 if worker.status.condition == .unavailable, worker.health?.lock?.state == "stale" { staleLockCard(worker) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
                     if let health = worker.health { healthCard(worker, health) }
@@ -80,13 +84,9 @@ struct WorkerDetailView: View {
                         Text(chip).font(.data(11)).padding(.horizontal, 7).padding(.vertical, 2).recessed(cornerRadius: 6)
                     }
                 }
-                HStack(spacing: 10) {
-                    StatusBadge(condition: worker.status.condition)
-                    if let detail = worker.status.detail, worker.status.job == nil {
-                        Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                }
-                .padding(.top, 4)
+                StatusBadge(condition: worker.availability.condition)
+                    .padding(.top, 4)
+                CapacityLine(worker: worker)
             }
             Spacer()
             if let observed = worker.observedAt {
@@ -157,18 +157,18 @@ struct WorkerDetailView: View {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
                     FactRow(label: "Owner", value: reservation.owner)
                     FactRow(label: "Work", value: reservation.label)
+                    FactRow(label: "Scope", value: reservation.claim?.mode == "shared" ? "Shared" : "Whole ship")
                     FactRow(label: "Kind", value: reservation.kind == "managed" ? "Coordinated run" : "Own SSH")
                     if let created = FleetDate.parse(reservation.createdAt) {
                         TimeLabel { FactRow(label: "Since", value: "\(FleetFormat.moment(created, now: store.today)) (\(FleetFormat.ago(created, now: store.now)))") }
                     }
                     if let expires = FleetDate.parse(reservation.expiresAt) {
-                        FactRow(label: reservation.state == "active" ? "Renew by" : "Expired", value: FleetFormat.moment(expires, now: store.today))
+                        TimeLabel { FactRow(label: expires > store.now ? "Renew by" : "Expired", value: FleetFormat.moment(expires, now: store.today)) }
                     }
                     if let forwarding = reservation.forwarding {
                         FactRow(label: "Forwarding", value: "\(FleetFormat.plural(forwarding.forwards.count, "port")) · \(forwarding.state)")
                     }
                 }
-                if let detail = worker.status.detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
                 if reservation.kind == "managed" {
                     HStack(spacing: 10) {
                         Button("Recover…") { Task { await recover(worker) } }.disabled(recovering)
@@ -176,9 +176,21 @@ struct WorkerDetailView: View {
                         Text("Clears it only after \(worker.id) is confirmed idle.").font(.caption).foregroundStyle(.secondary)
                     }
                 } else {
-                    Text("Its owner releases it with its token once their work stops.").font(.caption).foregroundStyle(.secondary)
+                    Text("The owner releases this reservation when the work stops. Expiry alone doesn’t free the slot.").font(.caption).foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+
+    private func receive(_ workerID: String, _ fingerprint: String, _ jobID: String) async {
+        guard !startingReport else { return }
+        startingReport = true
+        reportError = nil
+        defer { startingReport = false }
+        do {
+            try await store.recoverReport(workerID: workerID, fingerprint: fingerprint, jobID: jobID)
+        } catch {
+            reportError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 
@@ -198,7 +210,7 @@ struct WorkerDetailView: View {
     private func staleLockCard(_ worker: WorkerItem) -> some View {
         SectionCard(title: "Stale lock") {
             VStack(alignment: .leading, spacing: 8) {
-                Text("A finished job left its lock. Locks are never cleared automatically: check its outputs, then clear it from Terminal.")
+                Text("A finished job left a lock. Fleet checks for safe cleanup before new work starts. Check the job’s output before clearing it manually.")
                     .font(.callout).fixedSize(horizontal: false, vertical: true)
                 CommandBlock(command: "the-fleet lock clear --machine \(worker.id)")
             }
@@ -276,7 +288,42 @@ struct WorkerDetailView: View {
             let reasons = (worker.observation?.reasons ?? []).filter { $0 != WorkerStatus.dispatcherReason || worker.status.condition == .dispatcher }
             let warnings = worker.observation?.warnings ?? []
             VStack(alignment: .leading, spacing: 8) {
-                if reasons.isEmpty && warnings.isEmpty {
+                if let reportError { Text(reportError).foregroundStyle(FleetPalette.stop) }
+                if let recovery = worker.observation?.reportRecovery {
+                    Text(recovery.detail).font(.callout).textSelection(.enabled)
+                    Text(recovery.jobId).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+                if let pending = worker.availability.pending, pending > 0 {
+                    if let limit = worker.availability.limit {
+                        Text("New jobs stop at \(limit) pending reports. Reports stay on this ship until verified.")
+                            .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let jobs = worker.health?.pendingJobs, !jobs.isEmpty {
+                        DisclosureGroup("Pending reports (\(jobs.count))") {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Recover a finished job’s report without running the job again.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                ForEach(jobs, id: \.self) { job in
+                                    HStack(spacing: 8) {
+                                        Text(job).font(.caption.monospaced()).textSelection(.enabled)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Spacer(minLength: 0)
+                                        if let fingerprint = worker.health?.fingerprint {
+                                            Button("Recover") {
+                                                Task { await receive(worker.id, fingerprint, job) }
+                                            }
+                                            .controlSize(.small)
+                                            .disabled(startingReport || worker.observation?.reportRecovery?.state == "receiving"
+                                                || worker.status.job?.jobID == job || worker.observation?.reservation != nil)
+                                            .accessibilityLabel("Recover report for \(job)")
+                                        }
+                                    }
+                                }
+                            }.padding(.top, 6)
+                        }
+                    }
+                }
+                if reasons.isEmpty && warnings.isEmpty && !worker.availability.nearLimit {
                     Text(worker.observation == nil ? "Waiting for its first check." : "Takes new work. No warnings.")
                         .font(.callout).foregroundStyle(.secondary)
                 }

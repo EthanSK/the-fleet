@@ -324,6 +324,13 @@ export function startApi(paths: StatePaths, coordinator = new Coordinator(paths)
       for (const id of ids) workers.push(await coordinator.maintain(id, onDiskSpaceProblem));
       return json(response, 200, { workers });
     }
+    if (method === 'POST' && path === '/v1/reports/recover') {
+      const input = await body(request);
+      for (const key of Object.keys(input)) if (!['machine', 'fingerprint', 'jobId'].includes(key)) throw usageError('Unexpected recovery option.');
+      if (stopping) throw new FleetError('machineBusy', 'The Fleet is stopping.');
+      await coordinator.requestReport(text(input['machine'], 'machine', 64), text(input['fingerprint'], 'fingerprint', 256), text(input['jobId'], 'jobId', 200));
+      return json(response, 202, { accepted: true });
+    }
     if (method === 'POST' && path === '/v1/recover') {
       const machine = url.searchParams.get('machine') ?? undefined;
       if (machine !== undefined && !IDENTIFIER_PATTERN.test(machine)) throw usageError('Invalid worker name.');
@@ -530,6 +537,7 @@ export function startApi(paths: StatePaths, coordinator = new Coordinator(paths)
     stopping = true;
     for (const op of operations.values()) if (op.status === 'running') { op.cancelRequested = true; op.interrupts.trigger(); }
     await Promise.allSettled([...pending]);
+    await coordinator.stopReportTransfers();
     // Owned ssh forwards stop with the service; reservations keep their
     // ownership, and their owners re-request forwards from the next coordinator.
     await coordinator.stopAllForwarding();

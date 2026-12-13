@@ -110,9 +110,10 @@ export function rsyncReceiverCommand(jobDirectory: string): string {
   return ['python3', shellQuote(`${jobDirectory}/meta/rsync-receive.py`), shellQuote(jobDirectory), shellQuote(`${jobDirectory}/meta/rsync-worker.py`)].join(' ');
 }
 
-export function recoveryCommand(machine: Machine, jobId: string): string {
+export function recoveryCommand(machine: Machine, jobId: string, automaticBudget?: number): string {
   const script = readFileSync(fileURLToPath(new URL('recover.py', REMOTE_DIRECTORY)), 'utf8');
-  return onRootVolume(machine, ['python3', '-c', shellQuote(script), remotePathWord(machine.remoteRoot), shellQuote(jobId)].join(' '), 'access');
+  return onRootVolume(machine, ['python3', '-c', shellQuote(script), remotePathWord(machine.remoteRoot), shellQuote(jobId),
+    ...(automaticBudget === undefined ? [] : [shellQuote(String(automaticBudget))])].join(' '), 'access');
 }
 
 /** Reuses archive volume identity checks before any external work-root access. — GPT-6.1 Sol */

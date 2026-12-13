@@ -133,10 +133,10 @@ struct WorkerSidebarRow: View {
                 Image(systemName: "star.fill").font(.system(size: 8)).foregroundStyle(.secondary).help("Default ship")
             }
             Spacer(minLength: 4)
-            StatusLamp(color: FleetPalette.color(for: worker.status.condition), size: 7, pulsing: worker.status.condition == .running)
+            StatusLamp(color: FleetPalette.color(for: worker.availability.condition), size: 7, pulsing: worker.status.condition == .running)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(worker.id), \(worker.status.condition.title)\(worker.isDefault ? ", default ship" : "")")
+        .accessibilityLabel("\(worker.id), \(worker.availability.condition.title)\(worker.isDefault ? ", default ship" : "")")
     }
 }
 

@@ -196,3 +196,17 @@ Keep the shared clock at the time labels so elapsed seconds don't rebuild the
 rest of the screen. When checking this, cover running → finished in the same
 window, then compare app and coordinator CPU time separately. A fresh launch
 with an empty queue can miss the bug. Found and fixed by GPT-6.3 Astra.
+
+## 2026-12-13 — Check availability independently of shared ownership
+
+An active job, a shared reservation and a pending-report refusal can coexist.
+Keep the coordinator's admission decision separate from the job identity used
+for cancellation. Replay the same shared claim below, at and above the report
+limit, then fill all slots below the limit. Check the narrowest card too.
+
+A pending marker can appear before finalizers finish. Require fresh release
+evidence for the exact job and match the physical ship before retrying.
+Rotate candidates so a job still finishing cannot hide a completed neighbour.
+Save the verified receipt outside normal run rotation before acknowledging
+delivery. The original test result must survive a successful recovery.
+Found and fixed by GPT-6.3 Astra.
