@@ -78,35 +78,6 @@ struct ShipSeal: View {
     }
 }
 
-/// A split window can still draw a grey strip with SwiftUI's toolbar background
-/// hidden. Make only the Overview window's title bar transparent. Keep the
-/// native window name, drag area and controls. — GPT-6.3 Astra
-struct OceanTitlebar: NSViewRepresentable {
-    final class Anchor: NSView {
-        private var original: (transparent: Bool, separator: NSTitlebarSeparatorStyle)?
-
-        override func viewWillMove(toWindow newWindow: NSWindow?) {
-            if let window, let original {
-                window.titlebarAppearsTransparent = original.transparent
-                window.titlebarSeparatorStyle = original.separator
-                self.original = nil
-            }
-            super.viewWillMove(toWindow: newWindow)
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            guard let window else { return }
-            original = (window.titlebarAppearsTransparent, window.titlebarSeparatorStyle)
-            window.titlebarAppearsTransparent = true
-            window.titlebarSeparatorStyle = .none
-        }
-    }
-
-    func makeNSView(context: Context) -> Anchor { Anchor() }
-    func updateNSView(_ view: Anchor, context: Context) {}
-}
-
 /// The open ocean extends behind the native toolbar and fades into the chart
 /// under the first row of ships. Only the time labels need to tick. — GPT-6.3 Astra
 struct FleetHorizon: View {

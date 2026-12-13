@@ -210,3 +210,12 @@ Rotate candidates so a job still finishing cannot hide a completed neighbour.
 Save the verified receipt outside normal run rotation before acknowledging
 delivery. The original test result must survive a successful recovery.
 Found and fixed by GPT-6.3 Astra.
+
+## 2026-12-13 — Verify the ocean in the app window
+
+A standalone hosting controller showed sky behind the toolbar while the same
+view in the app's WindowGroup showed a grey strip. The Overview needs a hidden
+window toolbar background. Apply colour to the individual labels so the sky
+remains visible. Check a real WindowGroup in both appearances and navigate away
+and back to verify the other pages retain their titles.
+Found and fixed by GPT-6.3 Astra.

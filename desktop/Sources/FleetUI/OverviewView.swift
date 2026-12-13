@@ -22,16 +22,19 @@ struct OverviewView: View {
                 .ignoresSafeArea(.container, edges: .top)
         }
         .navigationTitle("Overview")
+        // Let the ocean reach the window edge. Setting a toolbar colour scheme
+        // here brings back an opaque strip in the app's WindowGroup.
         .toolbar(removing: overviewTitle)
-        .toolbarColorScheme(.dark, for: .windowToolbar)
+        .toolbarBackground(.hidden, for: .windowToolbar)
         .toolbar {
             ToolbarItem { Spacer() }
             ToolbarItemGroup {
-                RefreshButton(store: store)
+                RefreshButton(store: store, labelColor: FleetPalette.gold)
                 Button {
                     store.sheet = .addWorker
                 } label: {
                     Label("Add ship", systemImage: "plus")
+                        .foregroundStyle(FleetPalette.gold)
                 }
                 .help("Add a paired computer as a ship")
                 .disabled(store.serviceNeedsUpdate)

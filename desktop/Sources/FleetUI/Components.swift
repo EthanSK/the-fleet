@@ -408,6 +408,7 @@ struct ConsoleTextView: NSViewRepresentable {
 
 struct RefreshButton: View {
     let store: FleetStore
+    var labelColor: Color? = nil
 
     var body: some View {
         Button {
@@ -417,6 +418,7 @@ struct RefreshButton: View {
                 ProgressView().controlSize(.small)
             } else {
                 Label("Check now", systemImage: "arrow.clockwise")
+                    .foregroundColor(labelColor)
             }
         }
         .help("Check every ship now")

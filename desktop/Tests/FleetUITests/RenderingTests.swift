@@ -87,25 +87,18 @@ final class RenderingTests: XCTestCase {
         }
     }
 
-    func testOceanTitlebarRestoresItsOwnWindowOnLeavingOverview() throws {
-        _ = NSApplication.shared
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 780, height: 520),
-                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
-        window.title = "Overview"
-        window.titlebarSeparatorStyle = .line
-        window.titlebarAppearsTransparent = false
-        let content = try XCTUnwrap(window.contentView)
-        let anchor = OceanTitlebar.Anchor()
-        for _ in 0..<2 {
-            content.addSubview(anchor)
-            XCTAssertTrue(window.titlebarAppearsTransparent)
-            XCTAssertEqual(window.titlebarSeparatorStyle, .none)
-            XCTAssertEqual(window.titleVisibility, .visible)
-            XCTAssertEqual(window.title, "Overview")
-            anchor.removeFromSuperview()
-            XCTAssertFalse(window.titlebarAppearsTransparent)
-            XCTAssertEqual(window.titlebarSeparatorStyle, .line)
-            XCTAssertEqual(window.titleVisibility, .visible)
+    func testOceanReachesBothTopCornersAndFadesIntoTheChart() throws {
+        for width in [440, 920, 1720] {
+            let renderer = ImageRenderer(content: FleetHorizon().frame(width: CGFloat(width)))
+            let image = try XCTUnwrap(renderer.cgImage)
+            XCTAssertEqual(image.width, width)
+            let pixels = NSBitmapImageRep(cgImage: image)
+            for x in [0, width / 2, width - 1] {
+                let sky = try XCTUnwrap(pixels.colorAt(x: x, y: 0))
+                let edge = try XCTUnwrap(pixels.colorAt(x: x, y: image.height - 1))
+                XCTAssertGreaterThan(sky.alphaComponent, 0.98)
+                XCTAssertLessThan(edge.alphaComponent, 0.03)
+            }
         }
     }
 
