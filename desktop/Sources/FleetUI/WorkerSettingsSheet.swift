@@ -104,7 +104,7 @@ struct WorkerSettingsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                if let worker = store.worker(workerID) { DeviceGlyph(kind: worker.kind, size: 40) }
+                if let worker = store.worker(workerID) { ShipIcon(worker: worker, size: .settings) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ship Settings").font(.nameplate(18, weight: .bold))
                     Text(workerID).font(.data(12)).foregroundStyle(.secondary)

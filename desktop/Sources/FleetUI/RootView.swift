@@ -134,7 +134,7 @@ struct WorkerSidebarRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            ShipSeal(kind: worker.kind, size: 24)
+            ShipIcon(worker: worker, size: .sidebar)
             Text(worker.id)
                 .lineLimit(1)
             if worker.isDefault {

@@ -72,25 +72,30 @@ struct WorkerDetailView: View {
 
     private func header(_ worker: WorkerItem) -> some View {
         HStack(alignment: .top, spacing: 18) {
-            ShipSeal(kind: worker.kind, size: 84)
+            ShipIcon(worker: worker, size: .detail)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(worker.id.uppercased()).font(.nameplate(26, weight: .bold)).tracking(1.6).textSelection(.enabled)
                     if worker.isDefault { Text("Default").font(.caption.weight(.medium)).foregroundStyle(.secondary) }
+                    Spacer(minLength: 0)
+                    if let observed = worker.observedAt {
+                        TimeLabel { Text("Checked \(FleetFormat.ago(observed, now: store.now))") }.font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Label(worker.subtitle, systemImage: worker.kind.symbolName).foregroundStyle(.secondary)
-                HStack(spacing: 6) {
-                    ForEach(identityChips(worker), id: \.self) { chip in
-                        Text(chip).font(.data(11)).padding(.horizontal, 7).padding(.vertical, 2).recessed(cornerRadius: 6)
+                let chips = identityChips(worker)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(chips, id: \.self) { chip in
+                            Text(chip).font(.data(11)).padding(.horizontal, 7).padding(.vertical, 2).recessed(cornerRadius: 6)
+                        }
                     }
+                    .fixedSize()
+                    Text(chips.joined(separator: " · ")).font(.data(11)).fixedSize(horizontal: false, vertical: true)
                 }
                 StatusBadge(condition: worker.availability.condition)
                     .padding(.top, 4)
                 CapacityLine(worker: worker)
-            }
-            Spacer()
-            if let observed = worker.observedAt {
-                TimeLabel { Text("Checked \(FleetFormat.ago(observed, now: store.now))") }.font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(18)

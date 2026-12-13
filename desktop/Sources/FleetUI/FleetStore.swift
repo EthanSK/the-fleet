@@ -67,6 +67,8 @@ public struct WorkerItem: Identifiable, Equatable {
     public let status: WorkerStatus
     public let kind: DeviceKind
     public let isDefault: Bool
+    var alternateShip: ShipDesign?
+    var ship: ShipDesign { alternateShip ?? ShipDesign(kind: kind) }
 
     public var reservations: [Reservation] {
         let leases = observation?.assignments ?? status.reservation.map { [$0] } ?? []
@@ -476,7 +478,7 @@ public final class FleetStore {
         let settings = configuration?.machines
         var ids = settings?.map(\.id) ?? observations.map(\.id)
         for observation in observations where !ids.contains(observation.id) { ids.append(observation.id) }
-        let items = ids.map { id -> WorkerItem in
+        var items = ids.map { id -> WorkerItem in
             let setting = settings?.first { $0.id == id }
             let observation = observations.first { $0.id == id }
             return WorkerItem(id: id, settings: setting, observation: observation,
@@ -484,6 +486,7 @@ public final class FleetStore {
                               kind: deviceKind(id: id, settings: setting, observation: observation),
                               isDefault: setting?.isDefault ?? (configuration?.defaultMachine == id))
         }
+        ShipDesign.distinguish(&items)
         // Default first, then registry order: the order unpinned runs try them.
         return items.filter(\.isDefault) + items.filter { !$0.isDefault }
     }

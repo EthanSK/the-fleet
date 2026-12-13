@@ -163,7 +163,7 @@ struct DeviceCard: View {
         let tint = FleetPalette.color(for: worker.availability.condition)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                ShipSeal(kind: worker.kind, size: 56)
+                ShipIcon(worker: worker, size: .card)
                 VStack(alignment: .leading, spacing: 3) {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {

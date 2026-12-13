@@ -10,7 +10,7 @@ import FleetKit
 @MainActor
 public enum ChartArt {
     static let horizon = load("Horizon")
-    static let seals = load("ShipSeals")
+    static let ships = load("Steamships")
 
     private static func load(_ name: String) -> NSImage? {
         let bundle = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main : Bundle.module
@@ -18,39 +18,60 @@ public enum ChartArt {
     }
 
     public static var isComplete: Bool {
-        [horizon, seals].allSatisfy { $0?.isValid == true }
+        [horizon, ships].allSatisfy { $0?.isValid == true }
     }
 }
 
-/// Pirate ship portraits use the reported or user-selected device kind,
-/// never a private machine name. Keep the hardware symbol beside the model. — GPT-6.3 Astra
-struct ShipSeal: View {
-    let kind: DeviceKind
-    let size: CGFloat
+/// One steampunk ship per computer. The app and website share the same
+/// three square illustrations, left to right in Steamships.png. — GPT-6.3 Astra
+enum ShipDesign: Int, CaseIterable {
+    case galleon, cutter, ironclad
 
-    /// The three centres on the engraved strip are slightly uneven. — GPT-6.3 Astra
-    enum Portrait: Int, CaseIterable {
-        case galleon = 371, cutter = 1082, frigate = 1795
+    init(kind: DeviceKind) {
+        switch kind {
+        case .macMini, .iMac: self = .cutter
+        case .linux, .macPro: self = .ironclad
+        case .macBook, .macStudio, .mac: self = .galleon
+        }
+    }
 
-        init(kind: DeviceKind) {
-            switch kind {
-            case .macMini, .iMac: self = .cutter
-            case .linux, .macPro: self = .frigate
-            case .macBook, .macStudio, .mac: self = .galleon
+    /// Reserve each hardware type's usual ship first. Matching computers can
+    /// then use spare designs without taking another type's ship. Sorting by
+    /// ID keeps the result independent of activity, list order and default.
+    static func distinguish(_ workers: inout [WorkerItem]) {
+        var spare = allCases.filter { design in !workers.contains { $0.ship == design } }
+        guard !spare.isEmpty, workers.count > 1 else { return }
+        var used = Set<Self>()
+        for i in workers.indices.sorted(by: { workers[$0].id < workers[$1].id }) {
+            if !used.insert(workers[i].ship).inserted {
+                workers[i].alternateShip = spare.removeFirst()
+                if spare.isEmpty { return }
             }
         }
+    }
+}
+
+struct ShipIcon: View {
+    let worker: WorkerItem
+    let size: Size
+
+    enum Size: Int, CaseIterable {
+        case sidebar = 40, settings = 64, card = 96, detail = 128
     }
 
     /// Filter the tiny rigging once, at actual sidebar, card and detail pixel
     /// sizes. Scaling the full strip in SwiftUI lost lines on 1× displays. — GPT-6.3 Astra
-    static let portraits: [Portrait: NSImage] = {
-        guard let strip = ChartArt.seals?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [:] }
-        var cache: [Portrait: NSImage] = [:]
-        for portrait in Portrait.allCases {
-            let rect = CGRect(x: portrait.rawValue - 321, y: 37, width: 642, height: 642)
+    static let portraits: [ShipDesign: NSImage] = {
+        guard let strip = ChartArt.ships?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              strip.width == strip.height * ShipDesign.allCases.count else { return [:] }
+        var cache: [ShipDesign: NSImage] = [:]
+        let widths = Set(Size.allCases.flatMap { [$0.rawValue, $0.rawValue * 2] })
+        for portrait in ShipDesign.allCases {
+            let side = strip.height
+            let rect = CGRect(x: portrait.rawValue * side, y: 0, width: side, height: side)
             guard let crop = strip.cropping(to: rect) else { continue }
-            let image = NSImage(size: NSSize(width: 56, height: 56))
-            for pixels in [24, 48, 56, 84, 112, 168] {
+            let image = NSImage(size: NSSize(width: Size.card.rawValue, height: Size.card.rawValue))
+            for pixels in widths.sorted() {
                 guard let context = CGContext(data: nil, width: pixels, height: pixels,
                     bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
@@ -67,13 +88,13 @@ struct ShipSeal: View {
     }()
 
     var body: some View {
-        if let image = Self.portraits[Portrait(kind: kind)] {
+        let side = CGFloat(size.rawValue)
+        if let image = Self.portraits[worker.ship] {
             Image(nsImage: image).resizable().interpolation(.high)
-                .frame(width: size, height: size)
-                .clipShape(Circle())
-                .accessibilityLabel(kind.title)
+                .frame(width: side, height: side)
+                .accessibilityLabel(worker.kind.title)
         } else {
-            DeviceGlyph(kind: kind, size: size)
+            DeviceGlyph(kind: worker.kind, size: side)
         }
     }
 }

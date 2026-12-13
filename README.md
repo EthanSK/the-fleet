@@ -805,8 +805,9 @@ First-party code uses No-Sale Terms 1.0; see LICENSE and LICENSING.md. Source an
 
 GitHub Pages serves [the website](https://ethansk.github.io/the-fleet/) from
 `main` → `/docs`. Preview with `python3 -m http.server --bind 127.0.0.1 --directory docs`.
-Run `tools/site-assets.sh` on macOS to regenerate the web images and social
-preview from the desktop artwork. It uses cwebp, ImageMagick and Chrome
+Edit the tagline in the two-line heading in `docs/index.html`. Run
+`tools/site-assets.sh` on macOS to refresh the link titles and generate the
+social card and web images. It uses Node.js, cwebp, ImageMagick and Chrome
 (override the executable with `CHROME`). The ship selection example runs in
 the browser with fictional data and never connects to a coordinator.
 

@@ -66,23 +66,47 @@ final class RenderingTests: XCTestCase {
         XCTAssertNil(layer.animation(forKey: "pulse"))
     }
 
-    func testChartArtAndShipSeals() throws {
+    private func ship(_ id: String, _ kind: DeviceKind) -> WorkerItem {
+        WorkerItem(id: id, settings: nil, observation: nil,
+                   status: WorkerStatus(condition: .available, detail: nil, job: nil, reservation: nil),
+                   kind: kind, isDefault: false)
+    }
+
+    func testShipDesignsRespectHardwareAndDistinguishMatchingComputers() {
+        var ships = [ship("west", .macMini), ship("east", .macMini), ship("deck", .macBook)]
+        var reversed = Array(ships.reversed())
+        ShipDesign.distinguish(&ships)
+        ShipDesign.distinguish(&reversed)
+        XCTAssertEqual(ships.map(\.ship), [.ironclad, .cutter, .galleon])
+        XCTAssertEqual(ships, Array(reversed.reversed()))
+        XCTAssertEqual(ships[0].kind, .macMini)
+        var identical = (1...4).map { ship("host-\($0)", .linux) }
+        ShipDesign.distinguish(&identical)
+        XCTAssertEqual(identical.map(\.ship), [.ironclad, .galleon, .cutter, .ironclad])
+    }
+
+    func testChartArtAndShipIcons() throws {
         XCTAssertTrue(ChartArt.isComplete)
         let horizon = try XCTUnwrap(ChartArt.horizon?.representations.first)
         XCTAssertEqual(horizon.pixelsWide, 3 * horizon.pixelsHigh)
-        let strip = try XCTUnwrap(ChartArt.seals?.representations.first)
-        XCTAssertEqual(strip.pixelsWide, 2172)
-        XCTAssertEqual(strip.pixelsHigh, 724)
-        XCTAssertEqual(ShipSeal.portraits.count, 3)
+        let strip = try XCTUnwrap(ChartArt.ships?.representations.first)
+        XCTAssertEqual(strip.pixelsWide, 3 * strip.pixelsHigh)
+        XCTAssertTrue(strip.hasAlpha)
+        XCTAssertEqual(ShipIcon.portraits.count, 3)
         for kind in DeviceKind.allCases {
-            let image = try XCTUnwrap(ShipSeal.portraits[.init(kind: kind)])
-            XCTAssertEqual(image.representations.map(\.pixelsWide).sorted(), [24, 48, 56, 84, 112, 168])
-            for size: CGFloat in [24, 56, 84] {
-                let renderer = ImageRenderer(content: ShipSeal(kind: kind, size: size))
+            let worker = ship("test", kind)
+            let image = try XCTUnwrap(ShipIcon.portraits[worker.ship])
+            XCTAssertEqual(image.representations.map(\.pixelsWide).sorted(), [40, 64, 80, 96, 128, 192, 256])
+            for size in ShipIcon.Size.allCases {
+                let renderer = ImageRenderer(content: ShipIcon(worker: worker, size: size))
+                renderer.scale = 1
                 let image = try XCTUnwrap(renderer.cgImage)
-                XCTAssertEqual(image.width, Int(size))
-                XCTAssertEqual(image.height, Int(size))
+                XCTAssertEqual(image.width, size.rawValue)
+                XCTAssertEqual(image.height, size.rawValue)
                 XCTAssertTrue(hasInk(image))
+                let bitmap = NSBitmapImageRep(cgImage: image)
+                XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 0, y: 0)).alphaComponent, 0.05)
+                XCTAssertGreaterThan(try XCTUnwrap(bitmap.colorAt(x: image.width / 2, y: image.height * 3 / 4)).alphaComponent, 0.8)
             }
         }
     }
@@ -163,9 +187,11 @@ final class RenderingTests: XCTestCase {
     func testWritesReviewImagesWhenAsked() async throws {
         guard let directory = ProcessInfo.processInfo.environment["FLEET_RENDER_DIR"] else { throw XCTSkip("Set FLEET_RENDER_DIR to write review images.") }
         let store = try await loadedStore()
-        let workers = store.workers
+        var workers = store.workers
         let available = WorkerItem(id: "studio", settings: nil, observation: decode(WorkerObservation.self, #"{"id":"studio","aliases":[],"observedAt":"2026-11-01T22:09:50.000Z","available":true,"reasons":[],"warnings":[],"health":{"complete":true,"os":"Darwin","model":"Mac13,1","cpuBrand":"Apple M1 Max","osVersion":"15.6","diskFreeBytes":43049885696,"memTotalBytes":34359738368,"memAvailableBytes":15249506304,"memPressureLevel":1,"cpuCount":10,"loadAverage":[1.44,1.82,1.97],"lock":{"state":"free"}}}"#),
                                    status: WorkerStatus(condition: .available, detail: nil, job: nil, reservation: nil), kind: .macStudio, isDefault: false)
+        workers.append(available)
+        ShipDesign.distinguish(&workers)
         let capacities = HStack(alignment: .top, spacing: 16) {
             ForEach([19, 20, 0], id: \.self) { count in
                 let observation = decode(WorkerObservation.self, #"""
@@ -181,7 +207,7 @@ final class RenderingTests: XCTestCase {
         }
         let board = VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 16) {
-                ForEach(workers + [available]) { worker in
+                ForEach(workers) { worker in
                     DeviceCard(worker: worker, limits: worker.settings?.limits, now: { Date(timeIntervalSince1970: 1_793_570_996) }).frame(width: 340)
                 }
             }
