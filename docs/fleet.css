@@ -118,7 +118,7 @@ button[aria-pressed=true] { background: var(--gold); border-color: var(--gold); 
 /* The first three portraits in the Mac app's six-column sheet. — GPT-6.3 Astra */
 .portrait {
   width: clamp(96px, 9vw, 136px); aspect-ratio: 1; flex-shrink: 0;
-  background: url("ships.webp?v=f85306da009b") no-repeat; background-size: 600% 500%;
+  background: url("ships.webp?v=7244a833d442") no-repeat; background-size: 600% 500%;
 }
 .galleon { background-position-x: left; }
 .cutter { background-position-x: 20%; }

@@ -8,24 +8,44 @@ art=desktop/Sources/FleetUI/Artwork
 # Row boundaries fall in each illustration's clear gutters. Keep the order
 # in sync with ShipDesign. Only the packed sheet ships in the app. — GPT-6.3 Astra
 index=0
+# Pack the transparent rows at their measured gutters. The galleon’s stern
+# overhangs the cutter’s winch, so the first seam steps left at y=480.
+pack_ship() {
+  sheet=$1
+  frame=$2
+  shift 2
+  magick "tools/Artwork/$sheet.png" -crop "$frame" +repage "$@" \
+    -resize 312x312 -background none -gravity center -extent 320x320 -strip \
+    "$temp/ship-$(printf '%02d' "$index").png"
+  index=$((index + 1))
+}
+pack_ship Originals 742x724+0+0 -region 28x244+714+480 -channel A -evaluate set 0 +channel +region
+pack_ship Originals 775x724+714+0 -region 28x480+0+0 -channel A -evaluate set 0 +channel +region
+pack_ship Originals 683x724+1489+0
 pack_row() {
-  for column in 0 1 2; do
-    magick "tools/Artwork/$1.png" -crop "$2x$(($4 - $3))+$((column * $2))+$3" +repage \
-      -resize 312x312 -background none -gravity center -extent 320x320 -strip \
-      "$temp/ship-$(printf '%02d' "$index").png"
-    index=$((index + 1))
+  name=$1
+  top=$2
+  height=$(($3 - top))
+  left=0
+  shift 3
+  for right in "$@"; do
+    pack_ship "$name" "$((right - left))x${height}+${left}+${top}"
+    left=$right
   done
 }
-pack_row Originals 724 0 724
-pack_row Explorers 418 0 413
-pack_row Explorers 418 413 817
-pack_row Explorers 418 817 1236
-pack_row Mariners 418 0 394
-pack_row Mariners 418 394 790
-pack_row Mariners 418 790 1236
-pack_row Navigators 418 0 415
-pack_row Navigators 418 415 818
-pack_row Navigators 418 818 1254
+# Each row specifies the top and bottom, then its three right edges.
+pack_row Explorers 0 412 418 839 1254
+pack_row Explorers 412 829 417 832 1254
+pack_row Explorers 829 1254 416 839 1254
+pack_row Mariners 0 407 419 838 1254
+pack_row Mariners 407 826 414 836 1254
+pack_row Mariners 826 1254 417 834 1254
+pack_row Navigators 0 412 421 835 1254
+# The ferry has a low roof. Frame it separately so the icon fills the sidebar.
+pack_ship Navigators 404x324+7+462
+pack_ship Navigators 416x411+422+412
+pack_ship Navigators 416x411+838+412
+pack_row Navigators 823 1254 413 837 1254
 magick montage "$temp"/ship-*.png -tile 6x5 -geometry +0+0 -background none \
   -strip "PNG32:$art/Steamships.png"
 cwebp -quiet -q 88 -m 6 "tools/Artwork/BlackFlag.png" -o docs/flagship.webp
