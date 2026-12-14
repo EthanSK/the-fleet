@@ -23,8 +23,9 @@
   <meta name="twitter:description" content="Run builds and tests on your other Macs and Linux machines, straight from your terminal, Mac app or coding agent.">
   <meta name="twitter:image" content="https://ethansk.github.io/the-fleet/social.jpg?v=74f0dd921710">
   <meta name="twitter:image:alt" content="A steampunk pirate ship with black sails and a brass paddle wheel under a full moon.">
-  <link rel="stylesheet" href="fleet.css?v=07d0aa1fec69">
+  <link rel="stylesheet" href="fleet.css?v=e3310a85161a">
   <noscript><style>.choices, .chart-intro > p { display: none; } .ships { margin-top: 2rem; }</style></noscript>
+  <script type="module" src="water.js?v=e3cd71c34cc6"></script>
   <script defer src="fleet.js?v=45bcd891bfcb"></script>
 </head>
 <body>
@@ -39,7 +40,10 @@
   </header>
   <main id="main">
     <section class="hero" aria-labelledby="title">
-      <img class="flagship" src="flagship.webp?v=9bf48d4e28b1" alt="" width="2172" height="724" fetchpriority="high">
+      <div class="flagship" aria-hidden="true">
+        <img src="flagship.webp?v=9bf48d4e28b1" alt="" width="2172" height="724" fetchpriority="high">
+        <canvas data-water="./ocean.js?v=17b487babee7" width="0" height="0"></canvas>
+      </div>
       <div class="wrap">
         <div class="hero-copy">
           <h1 id="title">Your computers,<br><em>The Fleet.</em></h1>

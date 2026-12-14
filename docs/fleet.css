@@ -41,10 +41,13 @@ header nav { min-height: 84px; }
 }
 .flagship {
   position: absolute; z-index: -2; right: -3.5%; bottom: 0;
-  width: auto; height: min(100%, 34.5vw);
+  width: auto; height: min(100%, 34.5vw); aspect-ratio: 3 / 1; pointer-events: none;
   mask-image: linear-gradient(to right, transparent, black 12%), linear-gradient(transparent, black 7%);
   mask-composite: intersect;
 }
+.flagship img { display: block; width: 100%; height: 100%; }
+/* Just the sea beneath the flagship, in the illustration’s own coordinates. */
+.flagship canvas { position: absolute; left: 0; bottom: 0; width: 100%; height: calc(100% * 128 / 724); }
 .hero-copy {
   padding: clamp(74px, 6.5vw, 116px) 0 clamp(100px, 10.8vw, 190px);
   width: max-content; max-width: 100%;
@@ -247,6 +250,7 @@ footer .brand { font-size: 1.22rem; }
   .ships p { font-size: .76rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth; }
+  /* Jump directly to an incoming anchor. Smooth scrolling is for in-page navigation. */
+  html:focus-within { scroll-behavior: smooth; }
   .primary, .ships li { transition: background-color .18s, color .18s, box-shadow .18s; }
 }

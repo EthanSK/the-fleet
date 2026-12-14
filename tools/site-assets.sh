@@ -81,15 +81,4 @@ JS
   --screenshot="$temp/cover.png" "file://$temp/cover.html"
 magick "$temp/cover.png" -strip -quality 92 docs/social.jpg
 # A changed image needs a new URL for link-preview caches. — GPT-6.3 Astra
-node --input-type=module <<'JS'
-import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
-const rev = file => createHash('sha256').update(readFileSync('docs/' + file)).digest('hex').slice(0, 12);
-for (const file of ['fleet.css', 'index.html']) {
-  const path = 'docs/' + file;
-  const source = readFileSync(path, 'utf8');
-  const updated = source.replace(/\b(social\.jpg|ships\.webp|fleet\.css|fleet\.js|flagship\.webp)(?:\?v=[a-f0-9]+)?/g,
-    (_, name) => name + '?v=' + rev(name));
-  if (updated !== source) writeFileSync(path, updated);
-}
-JS
+node tools/site-versions.mjs

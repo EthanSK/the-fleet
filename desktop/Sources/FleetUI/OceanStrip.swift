@@ -37,13 +37,13 @@ final class WaterView: NSView {
         super.viewDidMoveToWindow()
         disconnect()
         guard let window else { return }
-        let center = NotificationCenter.default
-        changes = Publishers.Merge3(
-            center.publisher(for: NSWindow.didChangeOcclusionStateNotification)
-                .filter { [weak window] in ($0.object as? NSWindow) === window },
-            center.publisher(for: .NSProcessInfoPowerStateDidChange),
-            center.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
-        )
+        // AppKit tells us when other windows cover this one. Losing keyboard
+        // focus on another screen must not freeze a visible ocean. — GPT-6.3 Astra
+        changes = Publishers.MergeMany([
+            NSWindow.didChangeOcclusionStateNotification,
+            NSWindow.didMiniaturizeNotification,
+            NSWindow.didDeminiaturizeNotification
+        ].map { NotificationCenter.default.publisher(for: $0, object: window) })
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in self?.refresh() }
         refresh()
@@ -51,7 +51,7 @@ final class WaterView: NSView {
 
     override func viewDidHide() {
         super.viewDidHide()
-        stop()
+        water.player?.pause()
     }
 
     override func viewDidUnhide() {
@@ -61,20 +61,29 @@ final class WaterView: NSView {
 
     func disconnect() {
         changes = nil
-        stop()
+        water.player?.pause()
+        water.player = nil
+        loop?.disableLooping()
+        loop = nil
     }
 
-    // A visible window on another display can be inactive. Use actual
-    // coverage so a fully obscured window owns no decoder. — GPT-6.3 Astra
     private func refresh() {
-        let process = ProcessInfo.processInfo
-        let visible = changes != nil && window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor
-        guard Self.permitsPlayback(visible: visible, lowPower: process.isLowPowerModeEnabled,
-                                   thermal: process.thermalState) else {
-            stop()
+        let showing = changes != nil && window?.occlusionState.contains(.visible) == true
+            && window?.isMiniaturized == false && !isHiddenOrHasHiddenAncestor
+        updatePlayback(visible: showing)
+    }
+
+    // Keep the same playhead while covered. Leaving Overview dismantles the
+    // view and frees the queue. FleetHorizon handles Reduce Motion. — GPT-6.3 Astra
+    func updatePlayback(visible: Bool) {
+        guard visible else {
+            water.player?.pause()
             return
         }
-        guard loop == nil else { return }
+        if let player = water.player {
+            if player.rate == 0 { player.play() }
+            return
+        }
         let player = AVQueuePlayer()
         player.isMuted = true
         player.preventsDisplaySleepDuringVideoPlayback = false
@@ -82,16 +91,5 @@ final class WaterView: NSView {
         loop = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
         water.player = player
         player.play()
-    }
-
-    static func permitsPlayback(visible: Bool, lowPower: Bool, thermal: ProcessInfo.ThermalState) -> Bool {
-        visible && !lowPower && (thermal == .nominal || thermal == .fair)
-    }
-
-    private func stop() {
-        water.player?.pause()
-        water.player = nil
-        loop?.disableLooping()
-        loop = nil
     }
 }

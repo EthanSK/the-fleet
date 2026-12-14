@@ -241,3 +241,14 @@ Agent Bridge setup prints the pairing command for the other account. Running
 one local pair command only authorizes the incoming key on that computer.
 An offline pairing and a simulated SSH response can check discovery and
 registration. They cannot establish that Remote Login or a real route works.
+
+## 2026-12-14 — Pause only when the ocean is hidden
+
+Check the window behind both a partial and an opaque full cover. Losing
+keyboard focus alone should leave the water playing. Compare the playhead
+while covered and after uncovering to catch a restart from the beginning.
+On the website, open a fresh link to `#ships`. Smooth scrolling on initial
+navigation briefly exposed the hero and fetched Three.js. Applying smooth
+scrolling to focused navigation let the browser jump straight to the section.
+Confirm the ocean bundle loads only when scrolling back to the water.
+Verified by GPT-6.3 Astra.

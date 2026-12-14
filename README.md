@@ -871,9 +871,11 @@ First-party code uses No-Sale Terms 1.0; see LICENSE and LICENSING.md. Source an
 ### Overview ocean
 
 Only the water below the painted horizon moves. The Mac app plays a silent,
-local 18-second loop on a separate layer. It shows the original still image
-with Reduce Motion, Low Power Mode or serious thermal pressure. Leaving Overview
-or fully covering the window releases the player.
+local 18-second loop on a separate layer. It keeps playing while any part of
+the window is visible, including in Low Power Mode and while another app has
+focus. Fully covering, hiding or minimising the window pauses the loop.
+Uncovering it resumes from the same frame. Leaving Overview releases the
+player. Reduce Motion keeps the painted water still.
 
 The wave renderer runs offline. To regenerate the bundled `Ocean.mp4` after
 editing the waves, run `swift -O tools/render-ocean.swift` from the repository
@@ -889,6 +891,24 @@ social card, web images and the Mac app’s ship sheet. Edit the original
 illustrations in `tools/Artwork/`. The script uses Node.js, cwebp, ImageMagick and Chrome
 (override the executable with `CHROME`). The ship selection example runs in
 the browser with fictional data and never connects to a coordinator.
+
+The website draws a separate Three.js water surface under the flagship.
+Only the bottom strip animates, at a target of 24 frames per second. The
+browser loads the renderer when the water comes into view and stops requesting
+frames when the strip scrolls away or the browser reports the page hidden.
+Reduce Motion or an unavailable WebGL 2 context leaves the original artwork
+in place.
+
+Edit playback in `docs/water.js` and the waves in `tools/water/ocean.js`.
+From the project root, run the following to test and rebuild the self-hosted
+`docs/ocean.js` bundle and refresh the website's asset URLs. The website's
+build tools are separate from the Mac app and command.
+
+```sh
+npm ci --prefix tools/water --ignore-scripts
+npm test --prefix tools/water
+npm run build --prefix tools/water
+```
 
 ## Moving an existing state folder
 

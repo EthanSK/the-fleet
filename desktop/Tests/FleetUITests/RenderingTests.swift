@@ -178,13 +178,25 @@ final class RenderingTests: XCTestCase {
         XCTAssertEqual(duration.seconds, 18, accuracy: 0.01)
     }
 
-    func testOceanDefersToVisibilityAndPower() {
-        for state: ProcessInfo.ThermalState in [.nominal, .fair, .serious, .critical] {
-            XCTAssertFalse(WaterView.permitsPlayback(visible: false, lowPower: false, thermal: state))
-            XCTAssertFalse(WaterView.permitsPlayback(visible: true, lowPower: true, thermal: state))
-            XCTAssertEqual(WaterView.permitsPlayback(visible: true, lowPower: false, thermal: state),
-                           state == .nominal || state == .fair)
+    func testOceanPausesAndReusesTheSamePlayerUntilOverviewCloses() throws {
+        let view = WaterView(url: try XCTUnwrap(ChartArt.ocean))
+        let layer = try XCTUnwrap(view.layer as? AVPlayerLayer)
+        view.updatePlayback(visible: false)
+        XCTAssertNil(layer.player)
+        view.updatePlayback(visible: true)
+        let original = try XCTUnwrap(layer.player)
+        for _ in 0..<3 {
+            view.updatePlayback(visible: true)
+            XCTAssertTrue(layer.player === original)
+            XCTAssertEqual(original.rate, 1)
+            view.updatePlayback(visible: false)
+            XCTAssertEqual(original.rate, 0)
+            XCTAssertTrue(layer.player === original)
         }
+        view.updatePlayback(visible: true)
+        view.disconnect()
+        XCTAssertNil(layer.player)
+        XCTAssertEqual(original.rate, 0)
     }
 
     func testOceanOffWindowDoesNotStartADecoder() throws {
