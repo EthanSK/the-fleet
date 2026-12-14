@@ -919,6 +919,9 @@ With a game control focused, use these keys.
 | Esc | Leave sailing mode |
 
 The page, download link and setup guide work while the 3D scene loads.
+At the surface, the ship loads first. The reef and wildlife arrive
+independently. If you scroll straight to the aquarium, it can start
+with either one. Both views share the same downloads.
 Reduce Motion and browsers without WebGL 2 keep the still illustration.
 The surface and aquarium use Three.js with separate animation clocks.
 Each runs at up to 60 frames per second while visible. Pause or hide the

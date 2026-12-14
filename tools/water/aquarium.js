@@ -3,8 +3,8 @@ import {
   AdditiveBlending, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, FogExp2,
   HemisphereLight, Mesh, PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial, WebGLRenderer
 } from 'three';
-import { animal } from './fauna.js';
-import { fromReef } from './garden.js';
+import { animal, hasFauna } from './fauna.js';
+import { fromReef, hasGarden } from './garden.js';
 import { canyon } from './canyon.js';
 import { seabed } from './seabed.js';
 import { shoals } from './shoals.js';
@@ -131,7 +131,6 @@ export function createAquarium(canvas,context,assets,refresh) {
   scene.fog=new FogExp2(0x035369,.017);
   scene.add(key,blue,new HemisphereLight(0xcef7ff,0x1e5288,1.61));
   const rays=shafts(scene),flecks=plankton(scene);
-  const ledges=canyon(scene,rays);
   const below=new Map();
   function wet(material){
     if(below.has(material))return below.get(material);
@@ -162,12 +161,23 @@ export function createAquarium(canvas,context,assets,refresh) {
     model.body.traverse(o=>{if(o.isMesh)o.material=wet(o.material);});
     scene.add(model.body);model.body.scale.setScalar(k);return model;
   };
-  const giants=['humpback','humpback','shark','dolphin','dolphin','dolphin'].map((n,i)=>add(animal(n),[16.4,8.65,11.6,6.4,5.9,4.21][i]));
-  const shoal=shoals(add);
   const debris=seabed(scene,assets,ocean,wet);
-  const jellies=Array.from({length:11},(_,i)=>add(fromReef('Jelly'),.98+.8*(1+sin(i*7.79))));
   const arch=i=>i===1||i===4||i===7||i===9;
-  const reefs=Array.from({length:10},(_,i)=>add(fromReef(arch(i)?'AtollB':'Atoll'),3.8+2.1*(.5+.5*sin(i*36))));
+  let giants=[],shoal,jellies=[],reefs=[],ledges;
+  // The first arriving library opens the dive. Add the other group
+  // on its first visible frame without resetting the clock. — GPT-6.3 Astra
+  function populate(){
+    if(!ledges&&hasGarden()){
+      ledges=canyon(scene,rays);
+      jellies=Array.from({length:11},(_,i)=>add(fromReef('Jelly'),.98+.8*(1+sin(i*7.79))));
+      reefs=Array.from({length:10},(_,i)=>add(fromReef(arch(i)?'AtollB':'Atoll'),3.8+2.1*(.5+.5*sin(i*36))));
+    }
+    if(!shoal&&hasFauna()){
+      giants=['humpback','humpback','shark','dolphin','dolphin','dolphin']
+        .map((n,i)=>add(animal(n),[16.4,8.65,11.6,6.4,5.9,4.21][i]));
+      shoal=shoals(add);
+    }
+  }
   let w,h,resize=true,prev=0,markerX=-1000,markerY=0,energy=0,offset=0,midway=0,last=0,top=0;
   const lod=detail('aquarium');
   let dirty=true;
@@ -209,7 +219,8 @@ export function createAquarium(canvas,context,assets,refresh) {
     scene.fog.color.setRGB(.001,.118,.168).multiplyScalar(1/(1+.99*depth));
     const cursor=[(markerX/w-.5)*span,(.5-(markerY-top)/h)*23.78];
     const frame={span,midway,offset,last,cursor,energy,depth,ice:rays.polar.value};
-    ledges(frame);
+    if(!ledges||!shoal)populate();
+    ledges?.(frame);
     const visitors=debris(t,frame);
     for(const [i,a] of giants.entries()){
       const whale=i<2,shark=i===2;
@@ -229,7 +240,7 @@ export function createAquarium(canvas,context,assets,refresh) {
       b.rotation.set(.12*cos(2*p),Math.atan2(-5*sin(p),-radial*cos(p)),-.174*cos(2.3*p+i*.6),'YXZ');
       a.swim(t*(whale?1.76:shark?2.86:4.81)+i);
     }
-    shoal(t,dt,frame,giants,visitors);
+    shoal?.(t,dt,frame,giants,visitors);
     const bottom=Math.min(1,Math.max(0,1.45-last));
     for(const [i,j] of jellies.entries()){
       const a=t*(.39+.05*sin(i))+i*37.6;

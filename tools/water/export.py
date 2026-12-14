@@ -10,7 +10,10 @@ out = Path.cwd() / 'docs' / (source.stem.lower() + '.glb')
 bpy.context.scene.frame_set(1)
 result = bpy.ops.export_scene.gltf(
     filepath=str(out), export_format='GLB', export_yup=True,
-    export_materials='EXPORT', export_image_format='AUTO', export_vertex_color='ACTIVE',
+    # WebP at 100 preserves every texel on the flagship while shrinking the
+    # first download. Keep the other models' original packed images. — GPT-6.3 Astra
+    export_materials='EXPORT', export_image_format='WEBP' if ship else 'AUTO',
+    export_image_quality=100 if ship else 75, export_vertex_color='ACTIVE',
     export_all_vertex_colors=False, export_texcoords=True, export_normals=True,
     export_animations=True, export_animation_mode='ACTIVE_ACTIONS' if ship else 'SCENE',
     export_frame_range=True, export_force_sampling=True, export_extras=ship,

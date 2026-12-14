@@ -152,6 +152,15 @@ export function chooseSea(picker, page = window) {
   return () => active;
 }
 
+// Begin the self-contained Blender ship with the renderer and sky. Waiting
+// for Three first and downloading the reef alongside it delayed the controls
+// on a limited connection. Found and fixed by GPT-6.3 Astra.
+export async function fetchFlagship(url) {
+  const response = await fetch(url, {priority:'high'});
+  if (!response.ok) throw new Error('Flagship download failed (' + response.status + ')');
+  return response.arrayBuffer();
+}
+
 if (typeof document !== 'undefined' && 'IntersectionObserver' in window && 'ResizeObserver' in window) {
   const sea = document.querySelector('[data-water]');
   const depths = document.querySelector('[data-depths]');
@@ -191,8 +200,10 @@ if (typeof document !== 'undefined' && 'IntersectionObserver' in window && 'Resi
       picker.hidden = false;
       const storm = new Image();
       storm.src = sea.dataset.storm;
-      const [module] = await Promise.all([import(sea.dataset.water), storm.decode()]);
-      await module.assets(sea.dataset,false);
+      const [module, ship] = await Promise.all([
+        import(sea.dataset.water), fetchFlagship(sea.dataset.ship), storm.decode()
+      ]);
+      await module.loadFleet(sea.dataset, ship);
       return {createOcean: (canvas,context,refresh) => module.createOcean(canvas,context,storm,selection,refresh)};
     }, {pause,picker,ready(){
       picker.removeAttribute('aria-busy');
@@ -200,7 +211,7 @@ if (typeof document !== 'undefined' && 'IntersectionObserver' in window && 'Resi
     }});
     watchWater(depths, async () => {
       const module=await import(sea.dataset.water);
-      await module.assets(sea.dataset,true);
+      await module.loadDive(sea.dataset);
       return {createOcean:module.createAquarium};
     }, {pause,picker,deep:true,ready,unavailable,region:depths.closest('.deep').querySelector('.submerged')});
   }

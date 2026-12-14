@@ -266,6 +266,11 @@ Delay the wildlife models separately when testing the first visit.
 A fast HTML response can hide a second wait if the helm depends on every
 fish arriving. Check that the crew can sail while the animals load, then
 block the wildlife request and verify the download and setup links.
+Limit the shared connection as well. Requests for the reef and wildlife
+competed with the flagship even when nothing waited for them. Starting the
+ship alongside Three.js, ahead of the reef, and using lossless WebP on
+the ship cut the average wait for controls from 9.7 to 4.3 seconds in two
+uncached Chrome runs per version at 12 Mbps with an 80 ms request delay.
 
 Check the shield edge on a multisampled target before and after bloom.
 One negative edge value raised to a fractional power produced a NaN.

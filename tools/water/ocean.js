@@ -21,32 +21,40 @@ import { detail, pixelRatio } from './quality.js';
 import { chase, trim, framing, viewHeight } from './swell.js';
 
 const loader=new GLTFLoader();
-let marine,ships;
+let marine;
 const deepAssets={};
 export function createAquarium(canvas,context,refresh) {
   return dive(canvas,context,deepAssets,refresh);
 }
-export function assets(urls,deep){
-  // A lost secondary model must not prevent the aquarium from opening.
-  // The wreck and pelagic animals never block the first view. — GPT-6.3 Astra
-  if(deep)for(const name of ['pelagic','wreck']){
+// Either library can bring the dive to life on its own. A quick scroll
+// starts it immediately, and each model is fetched once across both cameras.
+// Found and fixed by GPT-6.3 Astra.
+function loadMarine(urls){
+  if(!marine){
+    marine=Promise.any([
+      loader.loadAsync(urls.reef).then(installGarden),
+      loader.loadAsync(urls.wildlife).then(installFauna)
+    ]);
+    marine.catch(error=>console.warn('Could not load the reef or wildlife', error));
+  }
+  return marine;
+}
+
+// Start the other models after the ship. A delayed reef never holds up
+// a voyage, and returning from a dive reuses both downloads. — GPT-6.3 Astra
+export async function loadFleet(urls,bytes){
+  installFlagship(await loader.parseAsync(bytes,''));
+  loadMarine(urls);
+}
+
+export async function loadDive(urls){
+  await loadMarine(urls);
+  for(const name of ['pelagic','wreck']){
     deepAssets[name]??=loader.loadAsync(urls[name]).catch(error=>{
       console.warn('Could not load '+name,error);
       return null;
     });
   }
-  // The ship used to wait for every fish. Start the voyage as soon
-  // as the crew are aboard. Birds and swimmers join independently.
-  // The dive still needs both libraries. Found and fixed by GPT-6.3 Astra.
-  if(!deep)ships??=loader.loadAsync(urls.ship).then(installFlagship);
-  if(!marine){
-    marine=Promise.all([
-      loader.loadAsync(urls.wildlife).then(installFauna),
-      loader.loadAsync(urls.reef).then(installGarden)
-    ]);
-    marine.catch(error=>console.warn('Could not load all the wildlife',error));
-  }
-  return deep?marine:ships;
 }
 
 // Orbit the vessel with a perspective lens. The ship, smoke, crew, waves

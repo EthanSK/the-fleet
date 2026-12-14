@@ -1,12 +1,12 @@
 // npm test --prefix tools/water checks the real exported rigs, the combat and the website playback clock. — GPT-6.3 Astra
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { watchWater, chooseSea } from '../../docs/water.js';
+import { watchWater, chooseSea, fetchFlagship } from '../../docs/water.js';
 import { fable } from './fable.js';
 import { seabed } from './seabed.js';
 import { canyon } from './canyon.js';
 import { DirectionalLight, FogExp2, Group, HemisphereLight, PerspectiveCamera, Scene, Vector3 } from 'three';
-import { assets } from './ocean.js';
+import { loadFleet, loadDive } from './ocean.js';
 import { wildlife } from './wildlife.js';
 import { crossings } from './breach.js';
 import { approach, rivals } from './rivals.js';
@@ -373,7 +373,18 @@ test('Taking over the drag from a rocking ship marker keeps turning until releas
   assert.equal(turns.length,2);
 });
 
-async function glb(file){
+test('The first visible ocean requests the ship at high priority and rejects HTTP errors',async t=>{
+  const requests=[];
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    requests.push([url,options.priority]);
+    return new Response('ship',{status:requests.length===1?200:503});
+  });
+  assert.equal(new TextDecoder().decode(await fetchFlagship('ship.glb')),'ship');
+  await assert.rejects(fetchFlagship('missing.glb'),/503/);
+  assert.deepEqual(requests,[['ship.glb','high'],['missing.glb','high']]);
+});
+
+async function glb(file,parse=bytes=>new GLTFLoader().parseAsync(bytes,'')){
   const bytes=await readFile(new URL('../../docs/'+file+'.glb',import.meta.url));
   // Three uses browser globals for packed images. These tests need mesh
   // and animation data. Chrome checks the actual texture rendering.
@@ -381,13 +392,16 @@ async function glb(file){
   const decoded=[];
   globalThis.self=globalThis;
   globalThis.createImageBitmap=async blob=>{
-    const png=Buffer.from(await blob.arrayBuffer());
-    const width=png.readUInt32BE(16),height=png.readUInt32BE(20);
-    decoded.push(png.toString('ascii',1,4)==='PNG'&&width>0&&height>0);
+    const image=Buffer.from(await blob.arrayBuffer());
+    const webp=image.toString('ascii',0,4)==='RIFF'&&image.toString('ascii',8,16)==='WEBPVP8X';
+    const width=webp?1+image.readUIntLE(24,3):image.readUInt32BE(16);
+    const height=webp?1+image.readUIntLE(27,3):image.readUInt32BE(20);
+    const packed=file==='flagship'?webp&&image.includes('VP8L'):image.toString('ascii',1,4)==='PNG';
+    decoded.push(packed&&width>0&&height>0);
     return {width,height};
   };
   try{
-    const model=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
+    const model=await parse(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length));
     assert.ok(decoded.length>0&&decoded.every(Boolean));
     return model;
   }finally{
@@ -407,23 +421,27 @@ test('A slow pod never blocks the helm. The birds join independently, and the di
     downloads.set(url,Promise.withResolvers());
     return downloads.get(url).promise;
   });
-  const surface=assets(urls,false);
   const turn=()=>new Promise(resolve=>setImmediate(resolve,'waiting'));
-  assert.deepEqual([...downloads.keys()].sort(),['reef','ship','wildlife']);
-  downloads.get('ship').resolve(await glb('flagship'));
-  assert.equal(await Promise.race([surface.then(()=>'playing'),turn()]),'playing');
+  await glb('flagship',async bytes=>{
+    const surface=loadFleet(urls,bytes);
+    assert.equal(downloads.size,0);
+    await surface;
+  });
+  assert.deepEqual([...downloads.keys()],['reef','wildlife']);
   const life=wildlife();
   const update=time=>life.advance(time,{},()=>{},trim);
   update(0);
   assert.equal(life.group.children.length,0);
-  const dive=assets(urls,true).then(()=>'diving');
-  assert.equal(downloads.size,5);
-  downloads.get('reef').resolve(await glb('reef'));
+  const dive=loadDive(urls).then(()=>'diving');
+  assert.equal(downloads.size,2);
   assert.equal(await Promise.race([dive,turn()]),'waiting');
+  downloads.get('reef').resolve(await glb('reef'));
+  assert.equal(await Promise.race([dive,turn()]),'diving');
+  assert.equal(downloads.size,4);
   update(3);
   assert.equal(life.group.children.length,11);
   downloads.get('wildlife').resolve(await glb('wildlife'));
-  assert.equal(await Promise.race([dive,turn()]),'diving');
+  await turn();
   update(15);
   update(16);
   const actors=life.group.children.filter(o=>o.name!=='Breach foam');
@@ -436,6 +454,43 @@ test('A slow pod never blocks the helm. The birds join independently, and the di
   assert.equal(life.group.children.filter(o=>o.name==='Breach foam'&&o.visible).length,foam.length);
   assert.equal(life.group.children.filter(o=>o.name==='humpback'&&o.visible).length,1);
   for(const name of ['wreck','pelagic'])downloads.get(name).resolve(null);
+});
+
+test('Starting at the dive works with wildlife alone and shares the downloads on return',async t=>{
+  const {loadDive,loadFleet}=await import('./ocean.js?reef-offline');
+  const urls={reef:'reef',wildlife:'wildlife',pelagic:'pelagic',wreck:'wreck'};
+  const requests=[];
+  t.mock.method(GLTFLoader.prototype,'loadAsync',async url=>{
+    requests.push(url);
+    if(url==='reef')throw new Error('reef offline');
+    return url==='wildlife'?glb('wildlife'):null;
+  });
+  await loadDive(urls);
+  await glb('flagship',bytes=>loadFleet(urls,bytes));
+  await loadDive(urls);
+  assert.deepEqual(requests,['reef','wildlife','pelagic','wreck']);
+});
+
+test('An incomplete reef never replaces a working one or breaks the fleet',async()=>{
+  installGarden(await glb('reef'));
+  const bird=fromReef('Petrel');
+  assert.throws(()=>installGarden({scene:new Scene(),animations:[]}),/Missing reef model Petrel/);
+  assert.equal(fromReef('Petrel').body.name,bird.body.name);
+});
+
+test('When both marine libraries fail, sailing still loads and the dive signals fallback',async t=>{
+  const {loadFleet,loadDive}=await import('./ocean.js?offline');
+  const requests=[],warnings=[];
+  t.mock.method(console,'warn',message=>warnings.push(message));
+  t.mock.method(GLTFLoader.prototype,'loadAsync',async url=>{
+    requests.push(url);
+    throw new Error('offline');
+  });
+  const urls={reef:'reef',wildlife:'wildlife'};
+  await glb('flagship',bytes=>loadFleet(urls,bytes));
+  await assert.rejects(loadDive(urls),AggregateError);
+  assert.deepEqual(requests,['reef','wildlife']);
+  assert.equal(warnings.length,1);
 });
 
 test('A jump throws spray where the animal crosses the moving surface and nowhere else',()=>{
