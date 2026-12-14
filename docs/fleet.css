@@ -206,7 +206,7 @@ footer .brand { font-size: 1.22rem; }
   .example-link { display: none; }
   .hero-copy { padding: 38px 0 0; width: auto; background: none; text-align: center; }
   h1 { font-size: clamp(39px, 10.8vw, 70px); }
-  .hero-copy > p:not(.requirements) { max-width: 25em; font-size: 1rem; margin: 18px auto; }
+  .hero-copy > p:not(.requirements) { max-width: 25em; font-size: 1rem; margin: 18px auto; text-wrap: balance; }
   .actions { gap: 6px 20px; justify-content: center; }
   .primary, .guide { font-size: .9rem; }
   .requirements { font-size: .77rem; margin-top: 8px; }
