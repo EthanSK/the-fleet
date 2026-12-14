@@ -1,95 +1,204 @@
-import { DoubleSide, Mesh, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, Vector2, WebGLRenderer } from 'three';
+// docs/water.js starts the selected Three.js scene. Build the browser module with npm run build --prefix tools/water. — GPT-6.3 Astra
+import {
+  DirectionalLight, FogExp2, HemisphereLight, PCFShadowMap, PerspectiveCamera, PointLight, Scene, WebGLRenderer
+} from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { installFauna } from './fauna.js';
+import { installGarden } from './garden.js';
+import { createAquarium as dive } from './aquarium.js';
+import { cutaway } from './cutaway.js';
+import { bubbles, bowWash } from './whitewater.js';
+import { lens } from './lens.js';
+import { createTempest } from './tempest.js';
+import { fable } from './fable.js';
+import { gale } from './weather.js';
+import { atmosphere } from './atmosphere.js';
+import { flagship, installFlagship } from './flagship.js';
+import { breakers } from './breakers.js';
+import { helm, connectHelm } from './helm.js';
+import { rivals } from './rivals.js';
+import { detail, pixelRatio } from './quality.js';
+import { chase, trim, framing, viewHeight } from './swell.js';
 
-// The flagship plate is 2172 × 724, with the horizon at y=608. Project a
-// separate water surface into just the lowest 128 rows. — GPT-6.3 Astra
-export function createOcean(canvas, context) {
-  const renderer = new WebGLRenderer({ canvas, context, alpha: true });
-  renderer.setClearColor(0, 0);
-  const camera = new PerspectiveCamera(2 * Math.atan(608 / 1000) * 180 / Math.PI, 2172 / 1216, 1, 900);
-  camera.position.y = 3.75;
-  camera.setViewOffset(2172, 1216, 0, 596, 2172, 128);
-  const time = { value: 0 };
-  const size = { value: new Vector2() };
-  const surface = new ShaderMaterial({
-    uniforms: { time, size },
-    side: DoubleSide,
-    vertexShader: `
-      uniform float time;
-      varying vec2 point;
-      varying vec3 swell;
-
-      // Height and its two derivatives. Longer swells propagate faster.
-      vec3 wave(vec2 p, vec2 heading, float frequency, float amplitude) {
-        vec2 k = normalize(heading) * frequency;
-        float a = dot(p, k) - time * sqrt(9.81 * frequency);
-        return amplitude * vec3(sin(a), k * cos(a));
-      }
-      void main() {
-        // Evenly space the projected rows, concentrating samples in the foreground.
-        float depth = 3750.0 / mix(6.0, 144.0, uv.y);
-        point = vec2((uv.x - 0.5) * 2.172 * depth, depth);
-        float nearWater = smoothstep(0.0, 0.025, 1.0 / depth);
-        swell = wave(point, vec2(-0.37, -1.0), 0.49, 0.225)
-              + wave(point, vec2( 0.64, -1.0), 0.81, 0.130)
-              + wave(point, vec2(-0.82, -1.0), 1.31, 0.070) * nearWater
-              + wave(point, vec2( 0.21, -1.0), 1.92, 0.045) * nearWater;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(point.x, swell.x, -depth, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform float time;
-      uniform vec2 size;
-      varying vec2 point;
-      varying vec3 swell;
-      void main() {
-        vec2 pixel = vec2(0.0, 724.0) + gl_FragCoord.xy / size * vec2(2172.0, -128.0);
-        // Keep the two distant ships, the bow wave and the paddle wheel intact.
-        float hull = smoothstep(790.0, 1060.0, pixel.x) * (1.0 - smoothstep(1810.0, 2100.0, pixel.x));
-        float edge = mix(608.0, 666.0, hull);
-        float fade = smoothstep(edge, edge + 34.0, pixel.y);
-        if (fade <= 0.0) discard;
-
-        float ripple = sin(dot(point, vec2(1.8, 4.5)) + time * 5.8)
-                     * sin(dot(point, vec2(-1.7, 3.2)) + time * 3.7);
-        float height = swell.x + ripple * 0.031;
-        vec3 n = normalize(vec3(-swell.y, 1.0, swell.z + 0.05 * ripple));
-        vec3 view = normalize(vec3(-point.x, 3.75 - height, point.y));
-        vec3 reflection = reflect(-view, n);
-        float gold = smoothstep(0.93, 1.0, dot(reflection, normalize(vec3(0.28, 0.22, -1.0))));
-        float lit = smoothstep(-0.12, 0.32, reflection.y);
-        float crest = smoothstep(0.14, 0.35, height);
-        float glint = smoothstep(0.91, 1.0, gold) * smoothstep(0.11, 0.26, reflection.y) * (0.82 + 0.18 * ripple);
-        float foam = crest * smoothstep(0.41, 0.85, lit + 0.25 * ripple);
-        vec3 ink = mix(vec3(0.005, 0.049, 0.067), vec3(0.032, 0.195, 0.218), lit);
-        ink += vec3(0.08, 0.14, 0.14) * crest;
-        vec3 light = mix(vec3(0.74, 0.51, 0.24), vec3(1.0, 0.89, 0.60), glint);
-        vec3 water = mix(ink, light, clamp(foam * 0.94 + glint, 0.0, 1.0));
-        // WebGL composites the canvas with premultiplied alpha. Fade the
-        // highlights too, or they leave a bright seam against the hull.
-        float opacity = fade * (0.66 + 0.20 * max(glint, foam));
-        gl_FragColor = vec4(water * opacity, opacity);
-      }
-    `
-  });
-  const scene = new Scene();
-  const mesh = new Mesh(new PlaneGeometry(2, 2, 320, 64), surface);
-  mesh.frustumCulled = false;
-  scene.add(mesh);
-
-  function resize() {
-    const width = Math.min(1728, Math.ceil(canvas.clientWidth * Math.min(devicePixelRatio, 1.25)));
-    const height = Math.max(1, Math.round(width * 128 / 2172));
-    if (width && width !== size.value.x) {
-      size.value.set(width, height);
-      renderer.setSize(width, height, false);
-    }
+const loader=new GLTFLoader();
+let marine,ships;
+const deepAssets={};
+export function createAquarium(canvas,context,refresh) {
+  return dive(canvas,context,deepAssets,refresh);
+}
+export function assets(urls,deep){
+  // A lost secondary model must not prevent the aquarium from opening.
+  // The wreck and pelagic animals never block the first view. — GPT-6.3 Astra
+  if(deep)for(const name of ['pelagic','wreck']){
+    deepAssets[name]??=loader.loadAsync(urls[name]).catch(error=>{
+      console.warn('Could not load '+name,error);
+      return null;
+    });
   }
-  new ResizeObserver(resize).observe(canvas);
-  resize();
+  // The ship used to wait for every fish. Start the voyage as soon
+  // as the crew are aboard. Birds and swimmers join independently.
+  // The dive still needs both libraries. Found and fixed by GPT-6.3 Astra.
+  if(!deep)ships??=loader.loadAsync(urls.ship).then(installFlagship);
+  if(!marine){
+    marine=Promise.all([
+      loader.loadAsync(urls.wildlife).then(installFauna),
+      loader.loadAsync(urls.reef).then(installGarden)
+    ]);
+    marine.catch(error=>console.warn('Could not load all the wildlife',error));
+  }
+  return deep?marine:ships;
+}
+
+// Orbit the vessel with a perspective lens. The ship, smoke, crew, waves
+// and opponents all occupy the same world, even when steering hard. — GPT-6.3 Astra
+export function createOcean(canvas,context,storm,selection,refresh) {
+  const hero=canvas.closest('.hero');
+  const renderer=new WebGLRenderer({canvas,context,alpha:true});
+  renderer.setClearColor(0,0);
+  const camera=new PerspectiveCamera(42,1,.45,1320);
+  const scene=new Scene();
+  const film=lens(renderer);
+  scene.fog=new FogExp2(0x97a1a9,.0069);
+  const poster=hero.querySelector('.flagship img');
+  const vessel=flagship(poster);
+  const cells=bubbles(),wash=bowWash(cells);
+  const highSeas=breakers(storm,cells);
+  let sea=highSeas;
+  const air=atmosphere(),edge=cutaway();
+  const engine=helm(),levels=new Map();
+  let lod,sceneName,tempest;
+  const battle=rivals(hero,poster,engine,cells);
+  const picker=document.querySelector('.seas');
+  let polar=false,needsSize=true;
+  const worlds=new Map();
+  const builders={sunbreak:fable};
+  function switchWorld(id) {
+    const builder=builders[id];
+    if(builder&&!worlds.has(id))worlds.set(id,builder(storm,cells));
+    const next=worlds.get(id)??highSeas;
+    if(next===sea)return;
+    scene.remove(sea.skyPlane,sea.sea);
+    sea=next;
+    scene.add(sea.skyPlane,sea.sea);
+    needsSize=true;
+  }
+  function select(name){
+    if(sceneName==='tempest')tempest.suspend();
+    sceneName=name;
+    if(sceneName==='tempest'){
+      film.release();
+      tempest??=createTempest(canvas,renderer,storm,battle,cells);
+    }else if(battle.group.parent!==scene)scene.add(battle.group);
+    if(!levels.has(sceneName))levels.set(sceneName,detail(sceneName));
+    lod=levels.get(sceneName);
+    lod.reset();
+    needsSize=true;
+    polar=sceneName==='northern-lights';
+    switchWorld(sceneName);
+  }
+  const sun=new DirectionalLight(0xffd595,4.6),fill=new DirectionalLight(0xffdfb8,2.13);
+  const sky=new HemisphereLight(0xa4d8ff,0xd07c4e,1.69);
+  const flash=new PointLight(0xff8932,0,19,1.72);
+  flash.position.set(-4,5,4);
+  sun.position.set(12,25,-32);fill.position.set(-7,3,4);
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=PCFShadowMap;
+  sun.castShadow=true;
+  sun.shadow.mapSize.set(2048,2048);
+  Object.assign(sun.shadow.camera,{left:-17,right:17,top:26,bottom:-18,near:1,far:82});
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias=.036;sun.shadow.bias=-.00023;
+  vessel.ship.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+  for(const z of [-2.9,2.9]){
+    const lantern=new PointLight(0xff8320,11,6,1.8);
+    lantern.position.set(10.89,5.6,z);
+    vessel.ship.add(lantern);
+  }
+  scene.add(...wash.meshes,sea.skyPlane,sea.sea,air.mesh,vessel.ship,battle.group,sky,fill,sun,flash);
+  connectHelm(hero.querySelector('.deck'),engine,battle.turn);
+  let pixels,w,h,lastBow,dusk=0;
+  const size=()=>{
+    const box=canvas.getBoundingClientRect();
+    w=box.width;h=box.height;
+    if(!w||!h)return;
+    const scale=pixelRatio(renderer,w,h,lod.tier);
+    renderer.setSize(Math.round(w*scale),Math.round(h*scale),false);
+    if(sceneName==='tempest')tempest.resize(w,h,canvas.width,canvas.height,lod.tier);
+    else {
+      sea.resize(renderer,lod.tier);
+      film.resize(lod.tier);
+    }
+    pixels=h*scale;
+    needsSize=false;
+  };
+  const observer=new ResizeObserver(()=>{needsSize=true;refresh();});
+  observer.observe(canvas);
   return {
-    draw(seconds) {
-      time.value = seconds;
-      renderer.render(scene, camera);
+    pause:battle.pause,leave:battle.leave,
+    draw(time,elapsed) {
+      if(picker.hidden)picker.hidden=false;
+      const choice=selection();
+      if(sceneName!==choice)select(choice);
+      const f=engine.sample(time);
+      f.polar=polar;f.gust=polar?.16:gale(time);
+      if(lod.sample(needsSize?0:elapsed)||needsSize)size();
+      if(!w||!h)return;
+      f.tier=lod.tier;
+      battle.prepare(f);
+      edge.advance(time,w,h,f.battle);
+      if(sceneName==='tempest'){
+        tempest.draw(time,f);
+        film.waterline(edge.mesh,camera);
+        return;
+      }
+      sun.castShadow=f.tier<2;
+      scene.fog.color.set(polar?0x133f50:0x847e73);
+      const swell=trim(0,0,time-.11,1,-.25*f.position);
+      const {pan,position}=f;
+      const boat=vessel.ship;
+      const strike=swell.bow-(swell.y-10*Math.sin(swell.pitch));
+      f.impact=Math.max(.2,Math.min(2.1,.34+.59*f.boost+.43*strike+
+        .18*Math.max(0,(swell.bow-(lastBow??swell.bow))/Math.max(.01,f.dt))));
+      lastBow=swell.bow;
+      boat.position.y=swell.y-.69+Math.sin(2.8*time)*.12;
+      boat.rotation.set(swell.roll+f.bank,-.25*position,swell.pitch+.023*Math.sin(2.4*time)+f.recoil*.046,'YXZ');
+      vessel.advance(time,f);
+
+      const aspect=w/h;
+      f.compact=w<=760;
+      const full=f.battle;
+      const worldHeight=viewHeight(aspect,f.compact);
+      f.distance=worldHeight/(2*Math.tan(Math.PI*camera.fov/360));
+      f.width=worldHeight*aspect;
+      f.offset=framing(w,h,full);
+      const eye=chase(time,pan,f.distance,swell.y,polar);
+      f.az=eye.az;
+      camera.position.set(eye.x,eye.eye,eye.z);
+      camera.lookAt(0,eye.centre,0);
+      camera.setViewOffset(w,h,-f.offset*w,0,w,h);
+      camera.updateMatrixWorld();
+      f.horizon=.5+(eye.eye-eye.centre)/worldHeight;
+
+      // Keep the time of day in High Seas when comparing it with
+      // Northern Lights, even while paused. Found and fixed by GPT-6.3 Astra.
+      if(!polar)dusk+=((full&&f.round%4>=2?.75:0)-dusk)*(1-Math.exp(-f.dt*.65));
+      const night=polar?1:dusk;
+      sun.color.set(polar?0x8ad8ff:0xffd595);
+      sky.color.set(polar?0xa4e8ff:0xa4d8ff);
+      fill.color.set(polar?0x91becb:0xffdfb8);
+      f.night=night;
+      sun.intensity=(4.75-night*2.46)*(1-.26*f.gust);
+      sky.intensity=1.75-.78*night;
+      fill.intensity=2.24-night*1.31;
+      flash.intensity=153*f.glow;
+      if(f.muzzle)flash.position.set(f.muzzle.x,f.muzzle.y+1.5,f.muzzle.z);
+      sea.light?.(time,f,{sun,sky,fill,flash,scene,camera,boat});
+      air.advance(time,boat,f);
+      wash.advance(time,boat,f,sea.height);
+      battle.advance(time,f,camera,boat,air.add);
+      air.flush(pixels*f.distance/worldHeight);
+      sea.advance(time,f);
+      film.draw(scene,camera,edge.mesh);
     }
   };
 }

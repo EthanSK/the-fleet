@@ -892,17 +892,59 @@ illustrations in `tools/Artwork/`. The script uses Node.js, cwebp, ImageMagick a
 (override the executable with `CHROME`). The ship selection example runs in
 the browser with fictional data and never connects to a coordinator.
 
-The website draws a separate Three.js water surface under the flagship.
-Only the bottom strip animates, at a target of 24 frames per second. The
-browser loads the renderer when the water comes into view and stops requesting
-frames when the strip scrolls away or the browser reports the page hidden.
-Reduce Motion or an unavailable WebGL 2 context leaves the original artwork
-in place.
+Choose a sea at the top of the page or open it directly.
+[High Seas](https://ethansk.github.io/the-fleet/?sea=high-seas) is the default.
+Try [Northern Lights](https://ethansk.github.io/the-fleet/?sea=northern-lights),
+[Tempest](https://ethansk.github.io/the-fleet/?sea=tempest) or
+[Sunbreak](https://ethansk.github.io/the-fleet/?sea=sunbreak).
+Switching seas keeps the fleet and score in play. Copy the address to
+share that view.
 
-Edit playback in `docs/water.js` and the waves in `tools/water/ocean.js`.
-From the project root, run the following to test and rebuild the self-hosted
-`docs/ocean.js` bundle and refresh the website's asset URLs. The website's
-build tools are separate from the Mac app and command.
+Drag to look around the flagship. Click a friendly ship to take command,
+then click the red sails. Three hits sink a ship. The first rival appears
+ahead after 12 seconds of play. Look to port or starboard for an immediate
+encounter. Raise **Shield** on the ship under fire to intercept an incoming
+shot.
+
+Scroll past the waves to dive. For a longer battle, choose **Set sail**
+to keep the sea in view while you read. **Dive** returns to the aquarium.
+With a game control focused, use these keys.
+
+| Keys | Action |
+| --- | --- |
+| Left and right arrows | Turn the camera |
+| A, W, D | Look to port, ahead or starboard |
+| 1, 2, 3 | Select the flagship, teal escort or ivory escort |
+| F, S | Fire or raise a shield |
+| Esc | Leave sailing mode |
+
+The page, download link and setup guide work while the 3D scene loads.
+Reduce Motion and browsers without WebGL 2 keep the still illustration.
+The surface and aquarium use Three.js with separate animation clocks.
+Each runs at up to 60 frames per second while visible. Pause or hide the
+tab to stop both. Sustained slow frames lower detail in steps. Smooth
+play brings it back up. Local storage remembers a detail level per scene
+for up to a week or until the bundle changes. The score lasts for one visit.
+
+Edit playback in `docs/water.js`. The 3D source lives in `tools/water/`.
+Start with `ocean.js` for the surface or `aquarium.js` for the dive.
+The editable ship, crew, reef, wreck and animals live in
+`tools/Artwork/*.blend`. To refresh the models, run this from the project
+root with Blender 5.3.1 on your path. You can narrow the loop to the
+model you changed.
+
+```sh
+for model in Flagship Reef Wildlife Wreck Pelagic
+do
+  blender --background --factory-startup --disable-autoexec \
+    "tools/Artwork/$model.blend" --python-exit-code 1 \
+    --python tools/water/export.py || exit 1
+done
+```
+
+Test and rebuild the self-hosted `docs/ocean.js` bundle after editing the
+scene or exporting any models. The build also refreshes the asset URLs.
+These tools are separate from the Mac app and command.
 
 ```sh
 npm ci --prefix tools/water --ignore-scripts

@@ -20,8 +20,9 @@ a:focus-visible, button:focus-visible, summary:focus-visible {
   outline-offset: 5px;
 }
 .wrap { width: min(86%, 1200px); margin-inline: auto; }
-.skip { position: absolute; top: -10em; background: var(--ink); padding: .7em; z-index: 3; }
+.skip { position: fixed; top: -10em; background: var(--ink); padding: .7em; z-index: 8; }
 .skip:focus { top: 1em; left: 1em; }
+#title { scroll-margin-top:calc(var(--top, 0px) + var(--play, 0px) + 24px); }
 nav { display: flex; align-items: center; gap: clamp(20px, 3.5vw, 55px); font-size: .92rem; font-weight: 550; }
 nav a { color: var(--cream); text-decoration: none; padding-block: 12px; }
 nav a:hover, .guide:hover { color: var(--gold); text-decoration: underline; }
@@ -33,29 +34,39 @@ nav span, .guide span { color: var(--gold); }
 .brand:hover { text-decoration: none; }
 .brand img { object-fit: contain; }
 header { border-bottom: 1px solid var(--brass); }
-header nav { min-height: 84px; }
+header nav { min-height: 86px; }
 .source { border-left: 1px solid var(--brass); padding: 0 0 0 clamp(20px, 3.5vw, 55px); }
+#main {
+  display: grid; grid-template-columns: minmax(0,1fr); isolation: isolate;
+  --swell: clamp(92px, 10vw, 218px);
+}
 .hero {
-  position: relative; isolation: isolate; overflow: hidden;
-  background: #041b22;
+  grid-area: 1/1; position: relative; isolation: isolate; overflow: hidden;
+  padding-bottom: var(--swell);
+  background: linear-gradient(#041b22 0 calc(100% - var(--swell)),transparent);
 }
 .flagship {
-  position: absolute; z-index: -2; right: -3.5%; bottom: 0;
-  width: auto; height: min(100%, 34.5vw); aspect-ratio: 3 / 1; pointer-events: none;
+  position: absolute; z-index: -2; right: -3.5%; bottom: var(--swell);
+  width: auto; height: min(100% - var(--swell), 34.5vw); aspect-ratio: 3 / 1; pointer-events: none;
   mask-image: linear-gradient(to right, transparent, black 12%), linear-gradient(transparent, black 7%);
   mask-composite: intersect;
 }
 .flagship img { display: block; width: 100%; height: 100%; }
-/* Just the sea beneath the flagship, in the illustration’s own coordinates. */
-.flagship canvas { position: absolute; left: 0; bottom: 0; width: 100%; height: calc(100% * 128 / 724); }
+[data-water] {
+  position: absolute; bottom: 0; left: 0; width: 100%;
+  height: 100%; pointer-events: none; z-index: -2;
+  opacity:0;
+}
+.hero.sailing .flagship { opacity:0; }
+.hero.sailing { touch-action: pan-y pinch-zoom; }
 .hero-copy {
-  padding: clamp(74px, 6.5vw, 116px) 0 clamp(100px, 10.8vw, 190px);
+  padding: clamp(52px, 4.45vw, 80px) 0 clamp(134px, 12.85vw, 226px);
   width: max-content; max-width: 100%;
 }
 .hero::before {
   content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(90deg, transparent 0%, #041b22ed 27%, #041b22d9 42%, transparent 56%);
-  mask-image: linear-gradient(black 60%, transparent 91%); z-index: -1;
+  mask-image: linear-gradient(black 50%, transparent 72%); z-index: -1;
 }
 h1, h2, h3 { font-family: var(--serif); font-weight: 400; color: var(--cream); line-height: 1.04; }
 h1 { font-size: clamp(64px, 5.65vw, 92px); letter-spacing: -.058em; }
@@ -78,17 +89,70 @@ em { color: var(--gold); }
 .primary:hover { background: #ffdda0; color: var(--ink); }
 .guide { color: var(--cream); }
 .guide span { font-size: 1.2em; }
-.requirements { color: #b9cfce; font-size: .82rem; margin-top: 14px; }
+.requirements { text-shadow: 0 1px 4px #00121f, 0 0 8px #00121f; color: #b9cfce; font-size: .82rem; margin-top: 14px; }
 .requirements a { color: inherit; white-space: nowrap; }
 .requirements a:hover { color: white; }
-.chart {
-  border-block: 1px solid var(--brass); padding-bottom: clamp(50px, 5vw, 85px);
-  background-color: var(--chart);
-  background-image: linear-gradient(#b9dfee08 1px, transparent 1px), linear-gradient(90deg,#b9dfee08 1px, transparent 1px);
-  background-size: 58px 58px; background-position: center top;
+.deep {
+  grid-area: 2/1/6; position: relative; margin-top: calc(-1 * var(--swell)); z-index: -1;
+  background: radial-gradient(ellipse 80% 45% at 54% 0, #1c7881, transparent),
+    linear-gradient(#05454e, #052b38 25%, #041827 62%, #010e19);
 }
+.submerged { position: absolute; inset: calc(var(--swell) - 78px) 0 0; }
+.deep > div { position: absolute; inset: 0; }
+.deep canvas { opacity:0; position: sticky; display: block; top: 0; width: 100%; height: 100vh; height: 100lvh; }
+.chart { grid-area: 2/1; padding-top: clamp(260px, 48svh, 580px); }
+.chart .wrap, .setup .wrap { position:relative; isolation:isolate; }
+.chart .wrap::before, .setup .wrap::before {
+  content:""; position:absolute; inset:-65px max(-6vw, 50% - 50vw); z-index:-1; pointer-events:none;
+  background:radial-gradient(ellipse 50% 50%,#010d18c7 36%,#000f1873 75%,transparent);
+  mask-image:linear-gradient(transparent,#000 13% 86%,transparent);
+}
+.at-sea .chart .wrap::before, .at-sea .setup .wrap::before {content:none}
+.gallery[open] { background:linear-gradient(90deg,transparent,#000d19aa 12% 88%,transparent); }
+.chart .wrap, .setup .wrap { text-shadow: 0 2px 6px #001019, 0 0 18px #01151f; }
+.chart-intro, .setup-intro { color: #e3f2ed; }
+.shelf { grid-area: 5/1; }
+@media (prefers-reduced-motion:no-preference) {
+  /* Reserve space before a deep link scrolls, while the wreck is still loading. */
+  body.exploring:not(.at-sea) .shelf:target,
+  body.exploring:not(.at-sea) .deep.sunken ~ .shelf { height:clamp(430px,86svh,1240px); }
+}
+.drift { grid-area: 3/1; height: clamp(390px, 82svh, 1050px); }
+/* Leave room for creatures only while the dive is available. The compact
+   layout also works with scripting turned off. — GPT-6.3 Astra */
+body:not(.exploring) .chart { padding-top: clamp(48px,9svh,104px); }
+body:not(.exploring) .drift { height: clamp(54px,11svh,120px); }
+.setup { grid-area: 4/1; padding-bottom: clamp(120px, 13vw, 210px); }
+/* Each porthole jumps directly to the relevant prerequisite. */
+.moorings {
+  display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: repeat(3,1fr);
+  position: relative; max-width: 415px; aspect-ratio: 400 / 286; width: 100%;
+  margin: 36px auto 24px; align-items: center; justify-items: center;
+}
+.moorings > svg { position: absolute; width: 100%; height: 100%; pointer-events: none; }
+.moorings a {
+  display: grid; justify-items: center; gap: .35em; position: relative;
+  font-size: clamp(.78rem, 1.04vw, .89rem); font-weight: 600; text-decoration: none;
+  line-height: 1.25; white-space: nowrap; color: var(--cream);
+}
+.moorings a:nth-of-type(2) { grid-column: 3; }
+.moorings a:nth-of-type(3) { grid-area: 2/2; text-shadow: 0 0 4px #03131d; }
+.moorings a:nth-of-type(4) { grid-area: 3/1; }
+.moorings a:nth-of-type(5) { grid-area: 3/3; }
+.moorings span { position: absolute; top: 102%; color: var(--text); font-weight: normal; font-size: .88em; }
+.moorings a svg {
+  width: clamp(44px, 4.5vw, 66px); aspect-ratio: 1; padding: 10px;
+  stroke: var(--gold); fill: none; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round;
+  background: radial-gradient(ellipse at 45% 0, #25616a, #091c26 73%);
+  border: 2px solid #c18a4d; border-radius: 50%;
+  box-shadow: 0 0 0 2px #24170f, 0 0 0 3px #99703f, inset 0 1px 2px #ffa, 0 4px 12px #000a;
+}
+.moorings a:nth-of-type(3) svg { width: clamp(54px, 5.5vw, 77px); }
+.moorings a:is(:hover,:focus-visible) svg { stroke: white; background: #20605d; border-color: #ffe096; }
+.moorings a:is(:hover,:focus-visible) { text-decoration: underline; }
+.steps { background: #02131ec9; padding: 0 clamp(16px, 2.2vw, 32px); border-radius: 5px; }
 .bearing {
-  display: flex; margin: -30px auto 40px; position: relative; width: fit-content;
+  display: flex; margin: 0 auto 26px; position: relative; width: fit-content;
   background: var(--chart); color: var(--gold); border: 1px solid var(--brass); border-radius: 50%;
 }
 .chart-intro { display: flex; gap: 36px; align-items: end; justify-content: space-between; }
@@ -110,7 +174,7 @@ button[aria-pressed=true] { background: var(--gold); border-color: var(--gold); 
 .ships li {
   display: flex; align-items: center; position: relative; gap: clamp(12px, 1.7vw, 28px);
   padding: clamp(17px, 2vw, 32px); border-block: 1px solid var(--brass);
-  background-color: rgb(2 19 25 / 45%);
+  background-color: rgb(2 19 25 / 79%);
 }
 .ships li + li { border-left: 1px solid var(--brass); }
 .ships .selected { background: #183640; box-shadow: inset 0 -3px var(--gold); }
@@ -164,7 +228,150 @@ summary:hover { color: var(--gold); }
 details p, pre { margin-bottom: 1.2rem; }
 code { font: .88em/1.75 ui-monospace, Menlo, Consolas, monospace; color: var(--cream); }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #021217; border-left: 2px solid var(--gold); padding: 17px 20px; }
-footer { border-top: 1px solid var(--brass); }
+/* The helm is part of the scene. Keep navigation usable even if rendering stops. */
+.helm:not([hidden]) {
+  display: flex; position: absolute; z-index: 1; bottom: clamp(28px, 4.6vw, 95px);
+  left: 50%; transform: translateX(-50%); align-items: stretch;
+  padding: 4px; border: 1px solid #cfa365; border-radius: 32px;
+  box-shadow: inset 0 0 0 2px #271d10, 0 4px 18px #001219a3; background: #06191ef2;
+}
+.helm button, .helm output {
+  border: none; border-radius: 25px; background: none; white-space: nowrap;
+  font: 600 .87rem/1.2 system-ui, sans-serif; color: var(--cream);
+  display: grid; place-items: center; padding: 11px clamp(9px,1.15vw,21px);
+}
+.helm button:hover { background: #24434b; }
+.helm button[aria-pressed=true] { background: #254247; color: #ffe4a8; }
+.helm button[data-fire] { background: linear-gradient(#ffd385,#eaa149); color: #271403; margin-left: 6px; }
+.helm button[data-fire]:hover { background: #ffd995; }
+.hero.sailing .helm button:focus-visible { outline-offset: 1px; }
+.helm button[data-fire][aria-disabled=true] { background: #9b7050; color: #fff1db; cursor: default; }
+.helm button:active { transform: scale(.94); }
+.helm output { min-width: 38px; padding-inline: 9px; color: var(--gold); font: bold 1.1rem var(--serif); }
+.helm button[data-voyage] { box-shadow: inset 0 0 0 1px #a87f43; color: var(--gold); }
+
+/* A version switch never covers the game. The site stays in normal document
+   flow and can still be read while the ship is under way. — GPT-6.3 Astra */
+header { position: relative; z-index: 4; background: #03171e; }
+header nav { gap: clamp(18px,2.2vw,40px); white-space: nowrap; }
+header .wrap { width: min(93%, 1660px); }
+.seas:not([hidden]) {
+  display:flex; gap:3px; align-items:stretch; margin:8px auto;
+  background:#02131b; padding:4px; border:1px solid #997349; border-radius:11px;
+}
+.seas button {
+  padding:8px clamp(14px,1.5vw,32px) 7px; white-space:nowrap;
+  font: bold clamp(17px,1.28vw,22px)/1.04 var(--serif); letter-spacing:-.02em;
+  background:none; border:1px solid transparent;
+}
+.seas button small { display:block; margin-top:4px; font:650 11px/1.2 system-ui; text-transform:uppercase; letter-spacing:.16em; color:#c6a46f; }
+.seas [aria-pressed=true] { background:linear-gradient(#ffe1a1,#daa558); color:#161e21; box-shadow:inset 0 1px #fff4bd; }
+.seas [aria-pressed=true] small { color:#513210; }
+.seas[aria-busy=true] [aria-pressed=true] {
+  background-image:linear-gradient(105deg,transparent 27%,#fff5cf 50%,transparent 73%),linear-gradient(#ffe1a1,#daa558);
+  background-size:210% 100%,100% 100%;
+  animation: light-at-sea 2.6s ease-in-out infinite;
+}
+@keyframes light-at-sea { from { background-position:155% 0,0 0; } to { background-position:-55% 0,0 0; } }
+.seas button[aria-pressed=false]:hover { background:#143540; }
+.deck { position: absolute; inset: 0; isolation: isolate; }
+.hero.sailing .deck { z-index: 0; }
+.hero > .wrap { position:relative; z-index:1; pointer-events:none; }
+.hero-copy { pointer-events:auto; }
+.deck::before {
+  content:""; position:absolute; inset:0; pointer-events:none; z-index:-1;
+  background:linear-gradient(90deg,#01131dd1,#021821ac 24%,#031a237d 35%,transparent 53%);
+}
+.hero.sailing::before { content:none; }
+.hero.sailing .deck { --centre:67%; }
+.hero.sailing .hero-copy { text-shadow:0 2px 9px #00121d, 0 0 24px #021926bc; }
+.hero .actions .primary { text-shadow:none; }
+.hero.sailing:not(.at-sea *) .deck::before { mask-image:linear-gradient(black 69%,transparent); }
+
+.hero.sailing .deck .helm { left:var(--centre); z-index:13; }
+.hero.sailing .deck { cursor:grab; }
+.hero.sailing .deck:active { cursor:grabbing; }
+.hero.sailing { background:transparent; }
+.hero-copy { padding: clamp(58px,14vh,145px) 0 clamp(66px,9vh,104px); }
+.hero > .wrap { width:min(90%,1670px); }
+.hero h1 { font-size:clamp(49px,4.64vw,88px); }
+.hero-copy > p:not(.requirements) { max-width:min(22em,31vw); }
+.hero .requirements { max-width:30vw; }
+.deck .helm:not([hidden]) { bottom:max(48px,8%); }
+.hint { display:none; }
+.sailing .hint { display:block; position:absolute; top:16px; right:19px; font:550 13px/1.3 system-ui; color:#fff0cc; text-shadow:0 1px 4px #001525; background:#031822a6; padding:6px 12px; border-radius:16px; pointer-events:none; }
+.paused :is([data-water],[data-depths]) { object-fit:cover; }
+.paused .hint, .paused .helm > :not([data-voyage]),
+.paused:not(.at-sea) .deck .helm { display:none; }
+body.at-sea { --bank:clamp(348px,33vw,635px); --top:85px; }
+.at-sea header { position:sticky; top:0; }
+.at-sea #main, .at-sea footer { width:var(--bank); }
+.at-sea footer,.at-sea .hero.sailing { background:transparent; }
+.at-sea .deep { display:none; }
+.at-sea :is(.chart,.setup,footer) { position:relative; }
+.at-sea .hero .deck::before { background:linear-gradient(90deg,#00101bdf,#03141cc2 20%,#05182097 var(--bank),transparent calc(var(--bank) + 16vw)); }
+.at-sea .hero.sailing .deck [data-water] { mask-image:none; }
+.at-sea #main { --swell:64px; }
+.at-sea :is(.chart,.setup,details) { scroll-margin-top:calc(var(--top) + 12px); }
+.at-sea .hero { overflow:visible; isolation:auto; padding-bottom:var(--swell); }
+.at-sea .hero .deck {
+  position:fixed; inset:var(--top) 0 0; z-index:-1;
+  background:#031420; overflow:hidden;
+}
+.at-sea .deck .helm:not([hidden]) { bottom:max(27px,5vh); }
+.hero.sailing .deck.target { cursor:crosshair; }
+.deck .ship-hit {
+  display:none; position:absolute; margin:0; padding:0; background:none; border:0;
+  cursor:crosshair; top:0; left:0; translate:-50% -50%; border-radius:44%;
+}
+.hero.sailing .ship-hit:not([hidden]) { display:block; }
+.deck .ship-hit.friendly { cursor:pointer; }
+.deck .ship-hit { width:40px; height:38px; padding:0; }
+.deck .ship-hit::after {
+  content:""; width:17px; height:16px; display:block; margin:auto; background:#ff5137;
+  clip-path:polygon(0 10%,50% 40%,100% 10%,50% 95%);
+}
+.deck .ship-hit { filter:drop-shadow(0 2px 2px #160904) drop-shadow(0 0 2px #000b); }
+.deck .ship-hit.friendly::after { background:#85fcff; width:14px; height:14px; }
+.deck .ship-hit[aria-pressed=true]::after { background:#ffd073; width:17px; height:16px; }
+.deck .ship-hit:is(:hover,:focus-visible,.aimed)::after { width:20px; height:19px; }
+.deck .ship-hit:is(:hover,:focus-visible,.aimed) {
+  outline:2px solid #ffae67a1; background:radial-gradient(transparent 55%,#ef502334);
+}
+.deck .ship-hit.friendly:is(:hover,:focus-visible,.aimed) {
+  outline-color:#7ffbf6ad; background:radial-gradient(transparent 55%,#40bbf338);
+}
+.paused .deck .ship-hit { visibility:hidden; }
+.helm button[data-shield] { color:#88edff; }
+.helm button[data-shield].alert { color:#fff; background:#883323; box-shadow:0 0 15px #e96126; }
+.helm button[data-shield][aria-pressed=true] { color:#fff; background:#006082; box-shadow:0 0 15px #3eddff; }
+@media(max-width:530px){
+  .hero .deck .helm button { padding-inline:clamp(4px,1.6vw,8px); font-size:clamp(11px,3vw,14px); }
+  .hero .deck .helm { max-width:99%; }
+  .hero .deck .helm output { font-size:.8rem; padding-inline:2px; min-width:19px; }
+}
+@media(max-width:385px){ .hero .deck .helm output { display:none; } }
+@media(min-width:761px) and (max-width:1024px){
+ .hero .deck .helm button { padding-inline:7px; font-size:.73rem; }
+ .hero .deck .helm output { padding-inline:3px; }
+}
+.helm [data-voyage][aria-pressed=true] { background:#85461c; color:#fff0cd; }
+.at-sea .motion:not([hidden]) { z-index:4; }
+.motion:not([hidden]) {
+  display: grid; place-items: center; position: fixed; bottom: 14px; right: 15px;
+  z-index: 2; border: 1px solid #c69d62; border-radius: 50%; padding: 0; width: 38px; height: 38px;
+  background: #041a22db; color: var(--gold);
+}
+.motion.clear-helm { transform:translateY(-112px); }
+.motion::before { content: ""; width: 5px; height: 13px; border-inline: 3px solid; }
+.motion.still::before { width: 0; height: 0; border: 7px solid transparent; border-left: 11px solid; margin-left: 10px; }
+@media (max-width: 540px) {
+  .helm button { font-size:.74rem; padding: 12px clamp(5px,1.7vw,9px); }
+  .helm output { min-width: 26px; padding-inline: 5px; }
+  .helm button[data-fire] { margin-left: 2px; }
+  .motion:not([hidden]) { width: 32px; height: 32px; bottom: 7px; right: 7px; }
+}
+footer { position: relative; background: #03131d; border-top: 1px solid var(--brass); }
 footer nav { padding-block: 18px; }
 footer .brand { font-size: 1.22rem; }
 .lost { text-align: center; padding-top: 14vh; }
@@ -175,9 +382,9 @@ footer .brand { font-size: 1.22rem; }
 }
 @media (max-width: 1130px) {
   .wrap { width: 90%; }
-  .hero::before { mask-image: linear-gradient(black 73%, transparent 92%); }
+  .hero::before { mask-image: linear-gradient(black 55%, transparent 75%); }
   .hero-copy > p:not(.requirements) { max-width: 37vw; }
-  .hero-copy { padding-bottom: 138px; }
+  .hero-copy { padding-bottom: 161px; }
   .chart-intro > p { max-width: 35%; }
   .ships li { padding-inline: 1.4vw; }
   .portrait { width: 9vw; }
@@ -189,11 +396,16 @@ footer .brand { font-size: 1.22rem; }
   h1 { font-size: 6.35vw; }
   .chart-intro { display: block; }
   .chart-intro > p { max-width: 33em; margin-top: 14px; }
+  .moorings { margin-top: 24px; }
   .setup .wrap { grid-template-columns: 1fr; gap: 30px; }
   .ships li { flex-direction: column; text-align: center; }
   .portrait { width: 118px; }
   .free, .busy { justify-content: center; }
   footer nav { font-size: .84rem; flex-wrap: wrap; gap: 6px 24px; }
+}
+@media (min-width: 761px) and (max-width: 1150px) {
+  .requirements .divider { display: none; }
+  .requirements a { display: block; width: fit-content; }
 }
 @media (max-width: 760px) {
   .steps pre button { float: none; display: block; margin: 0 0 .65em auto; }
@@ -211,11 +423,13 @@ footer .brand { font-size: 1.22rem; }
   .primary, .guide { font-size: .9rem; }
   .requirements { font-size: .77rem; margin-top: 8px; }
   .flagship {
-    position: relative; display: block; order: 1; height: auto;
+    position: relative; display: block; order: 1; height: auto; bottom: auto;
     width: 137%; max-width: none; margin: 18px 0 0 -33%;
     mask-image: linear-gradient(transparent, black 10%); mask-composite: add;
   }
   .hero { display: flex; flex-direction: column; }
+  .flagship { margin-top: calc(18px + 14vw); }
+  [data-water] { height: calc(67.6667vw + var(--swell)); }
   .hero::before { content: none; }
   h2 { text-wrap: balance; }
   .bearing { margin-bottom: 24px; }
@@ -237,6 +451,9 @@ footer .brand { font-size: 1.22rem; }
   footer nav { padding-block: 12px 26px; gap: 0 22px; }
 }
 @media (max-width: 380px) {
+  .helm button { font-size:.7rem; padding-inline: 5px; }
+  .at-sea .motion:not([hidden]) { bottom:6px; }
+
   header nav { gap: 12px; font-size: .85rem; }
   .source { padding-left: 12px; }
   .hero-copy { padding-top: 28px; }
@@ -252,5 +469,113 @@ footer .brand { font-size: 1.22rem; }
 @media (prefers-reduced-motion: no-preference) {
   /* Jump directly to an incoming anchor. Smooth scrolling is for in-page navigation. */
   html:focus-within { scroll-behavior: smooth; }
+  /* Reserve a full-height deck while the illustration gives way to the sea. */
+  [data-water], [data-depths], .flagship { transition:opacity .68s ease; }
   .primary, .ships li { transition: background-color .18s, color .18s, box-shadow .18s; }
+}
+
+@media (min-width:761px) {
+  .hero { min-height:clamp(600px,100svh - 85px,1120px); --swell:70px; }
+  .at-sea .hero.sailing { min-height:0; }
+  .at-sea .hero-copy { padding:clamp(58px,11vh,128px) 0; }
+  .at-sea .hero h1 { font-size:clamp(47px,4.1vw,79px); }
+  .at-sea .wrap:not(header .wrap) { width:88%; }
+  .at-sea .chart { padding-top:76px; }
+  .at-sea :is(.chart-intro,.setup .wrap) { display:block; }
+  .at-sea .chart-intro > p { max-width:none; margin-top:12px; }
+  .at-sea :is(.chart,.setup) h2 { font-size:clamp(30px,2.7vw,48px); }
+  .at-sea .choices { margin-top:20px; }
+  .at-sea .choices button { font-size:.8rem; padding:.58em .7em; }
+  .at-sea .ships { grid-template-columns:1fr; }
+  .at-sea .ships li { flex-direction:row; text-align:left; gap:14px; padding:10px 14px; border:1px solid var(--brass); }
+  .at-sea .ships li + li { border-top:0; }
+  .at-sea .selected::after { display:none; }
+  .at-sea .portrait { width:84px; }
+  .at-sea .ships li div { display:grid; grid-template-columns:1fr auto; align-items:center; width:100%; }
+  .at-sea .ships h3 { font-size:1.4rem; }
+  .at-sea .ships p { font-size:.82rem; }
+  .at-sea :is(.busy,.free) { grid-area:1/2/3; }
+  .at-sea footer nav { flex-wrap:wrap; gap:4px 18px; font-size:.78rem; }
+  .at-sea .setup .steps { margin-top:48px; }
+  .at-sea .steps pre button { float:none; display:block; margin:0 0 .6em auto; }
+  .at-sea .steps pre { padding-inline:12px; }
+  .at-sea .steps code { font-size:.76rem; }
+  .at-sea .setup { padding-bottom:42px; }
+  .at-sea .drift { height:205px; }
+}
+@media (max-width:1270px) and (min-width:761px) {
+  .hero-copy { padding-top:100px; }
+  .hero .actions { gap:4px 17px; max-width:34vw; }
+  .hero .actions a { font-size:.8rem; }
+  .hero .requirements { font-size:.75rem; }
+  .deck .helm button { padding-inline:9px; font-size:.81rem; }
+}
+@media (max-width:1130px) {
+  header .example-link { display:none; }
+  header nav { gap:14px; }
+  .seas button { padding-inline:12px; }
+}
+@media (max-width:975px) {
+  header .source { display:none; }
+  .hero.sailing .deck { --centre:70%; }
+  .at-sea .hero.sailing .deck { --centre:72%; }
+  .deck .helm button { padding-inline:7px; font-size:.76rem; }
+  header .brand { gap:8px; font-size:1.25rem; }
+  header .brand img { width:40px; height:40px; }
+  .seas button { padding-inline:8px; font-size:16px; }
+  .hero-copy { max-width:37vw; }
+  .hero h1 { font-size:4.95vw; }
+
+}
+@media (max-width:760px) {
+  header nav { flex-wrap:wrap; justify-content:center; gap:0 16px; }
+  header .source { display:inline; }
+  header nav:has(.seas[hidden]) { min-height:126px; align-content:start; }
+  header .seas { order:5; margin:0 auto 9px; width:100%; }
+  .seas button {
+    flex:1; min-width:0; display:grid; grid-template-rows:1fr auto; align-items:center;
+    padding:6px 3px; font-size:clamp(13px,3.4vw,18px); white-space:normal;
+  }
+  .seas button small { font-size:9px; margin-top:3px; }
+  .at-sea .seas button { height:48px; padding-block:2px; font-size:clamp(13px,3.4vw,15px); }
+  .hero .deck,.hero.sailing .deck { --centre:50%; position:relative; inset:auto; order:1; width:100%; height:max(365px,81vw); }
+  .hero .deck { margin-bottom:calc(-1 * var(--swell)); }
+  .hero .hero-copy { max-width:100%; padding:36px 0 8px; }
+  .hero h1 { font-size:clamp(41px,10.8vw,70px); }
+  .hero-copy > p:not(.requirements), .hero .requirements { max-width:100%; }
+  .deck [data-water] { height:100%; }
+  body:not(.at-sea) .deck [data-water] { mask-image:linear-gradient(transparent,black 11%); }
+  .deck::before { content:none; }
+  .sailing .hint { top:18px; right:10px; font-size:11px; }
+  .deck .helm:not([hidden]) { bottom:28px; }
+  .at-sea header { position:fixed; width:100%; inset:0 0 auto; }
+  .at-sea header a { display:none; }
+  .at-sea header nav { min-height:0; }
+  .at-sea header .seas { margin:4px 0; }
+  body.at-sea { --bank:100%; --top:66px; --play:clamp(258px,49svh,465px); padding-top:calc(var(--play) + var(--top)); }
+  .at-sea .hero .deck { position:fixed; inset:var(--top) 0 auto; height:var(--play); margin:0; z-index:3; }
+  .at-sea .hero.sailing .deck { --centre:50%; }
+  .at-sea .deep { display:block; }
+  .at-sea .hero.sailing { background:linear-gradient(var(--ink) 0 60%,transparent); }
+  .at-sea :is(.chart,.setup,details,#main) { scroll-margin-top:calc(var(--play) + var(--top)); }
+  .at-sea .deck .helm:not([hidden]) { bottom:9px; }
+  .hero.sailing .deck .helm:not([hidden]) { bottom:46px; }
+  .at-sea .hero.sailing .deck .helm:not([hidden]) { bottom:12px; }
+
+}
+@media (max-width:380px) {
+  .deck .helm button { font-size:.68rem; padding-inline:4px; }
+  .seas button { padding-inline:1px; }
+
+}
+@media (max-height:480px) and (orientation:landscape) {
+  .at-sea header { position:relative; }
+  .at-sea .hero .deck { inset:0; height:100dvh; z-index:6; }
+  .at-sea .motion:not([hidden]) { z-index:7; }
+  .at-sea #main { isolation:auto; }
+  .at-sea .hero.sailing .deck { --centre:50%; }
+  .at-sea .hero.sailing .deck::before {display:none;}
+
+  .at-sea .deck .helm:not([hidden]) { bottom:8px; }
+
 }

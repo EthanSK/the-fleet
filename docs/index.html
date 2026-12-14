@@ -23,16 +23,22 @@
   <meta name="twitter:description" content="Run builds and tests on your other Macs and Linux machines, straight from your terminal, Mac app or coding agent.">
   <meta name="twitter:image" content="https://ethansk.github.io/the-fleet/social.jpg?v=74f0dd921710">
   <meta name="twitter:image:alt" content="A steampunk pirate ship with black sails and a brass paddle wheel under a full moon.">
-  <link rel="stylesheet" href="fleet.css?v=5ed3820aec84">
-  <noscript><style>.choices, .chart-intro > p { display: none; } .ships { margin-top: 2rem; }</style></noscript>
-  <script type="module" src="water.js?v=e3cd71c34cc6"></script>
+  <link rel="stylesheet" href="fleet.css?v=752220951120">
+  <noscript><style>.choices, .chart-intro > p, .shelf { display: none; } .ships { margin-top: 2rem; }</style></noscript>
+  <script type="module" src="water.js?v=75aa6187faef"></script>
   <script defer src="fleet.js?v=45bcd891bfcb"></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip" href="#title">Skip to content</a>
   <header>
     <nav class="wrap" aria-label="Main">
       <a class="brand" href="./"><img alt="" src="icon.png" width="50" height="50">The Fleet</a>
+      <div class="seas" role="group" aria-label="Choose a version" hidden>
+        <button type="button" data-sea="high-seas" aria-pressed="true">High Seas<small>Codex</small></button>
+        <button type="button" data-sea="northern-lights" aria-pressed="false">Northern Lights<small>Codex</small></button>
+        <button type="button" data-sea="tempest" aria-pressed="false">Tempest<small>Opus</small></button>
+        <button type="button" data-sea="sunbreak" aria-pressed="false">Sunbreak<small>Fable</small></button>
+      </div>
       <a class="example-link" href="#example">How it works</a>
       <a href="#setup">Setup</a>
       <a class="source" href="https://github.com/EthanSK/the-fleet">GitHub <span aria-hidden="true">↗</span></a>
@@ -40,13 +46,26 @@
   </header>
   <main id="main">
     <section class="hero" aria-labelledby="title">
-      <div class="flagship" aria-hidden="true">
-        <img src="flagship.webp?v=9bf48d4e28b1" alt="" width="2172" height="724" fetchpriority="high">
-        <canvas data-water="./ocean.js?v=17b487babee7" width="0" height="0"></canvas>
+      <div class="deck">
+        <div class="flagship" aria-hidden="true">
+          <img src="flagship.webp?v=9bf48d4e28b1" alt="" width="2172" height="724" fetchpriority="high">
+        </div>
+        <canvas data-ship="./flagship.glb?v=8c04a101532e" data-wreck="./wreck.glb?v=d75d285424ba" data-pelagic="./pelagic.glb?v=1d7a5cfd3538" data-wildlife="./wildlife.glb?v=16a65a5a93cf" data-reef="./reef.glb?v=c4ca32ab9a95" data-storm="./storm.webp?v=5fc8acee8b8d" data-water="./ocean.js?v=a2cdc1c9c75d" width="0" height="0" aria-hidden="true"></canvas>
+        <div class="helm" role="group" aria-label="Look around the flagship" aria-describedby="sailing-guide" hidden>
+          <span id="sailing-guide" hidden>Drag to look around. Click a red sail three times to sink the ship. Use the arrow keys to turn the camera, A, W and D for views, and F to fire. Keys 1 to 3 select a friendly ship and S activates its shield. Set sail keeps the ship in view while you browse.</span>
+          <button type="button" data-view="-1" aria-pressed="false" title="Look to port (A)">‹ Port</button>
+          <button type="button" data-view="0" aria-pressed="true" title="Look ahead (W)">Ahead</button>
+          <button type="button" data-view="1" aria-pressed="false" title="Look to starboard (D)">Starboard ›</button>
+          <button type="button" data-fire title="Fire at a rival ship (F)">Fire</button>
+          <button type="button" data-shield title="Raise a shield on the selected ship (S)" aria-pressed="false">Shield</button>
+          <output title="Ships sunk" aria-label="Ships sunk">0</output>
+          <button type="button" data-voyage aria-pressed="false" title="Keep sailing while you scroll">Set sail</button>
+        </div>
+        <span class="hint">Drag to look · Click a friendly ship or red sails</span>
       </div>
       <div class="wrap">
         <div class="hero-copy">
-          <h1 id="title">Your computers,<br><em>The Fleet.</em></h1>
+          <h1 id="title" tabindex="-1">Your computers,<br><em>The Fleet.</em></h1>
           <p>Distribute the load of work across your plugged-in devices at home while you’re out at sea.</p>
           <div class="actions">
             <a class="primary" href="https://github.com/EthanSK/the-fleet/releases/latest/download/The-Fleet-macOS-universal.zip">
@@ -61,6 +80,10 @@
         </div>
       </div>
     </section>
+    <div class="deep" aria-hidden="true">
+      <span class="submerged"></span>
+      <div><canvas data-depths width="0" height="0"></canvas></div>
+    </div>
     <section class="chart" id="example" aria-labelledby="example-title">
       <div class="wrap">
         <div class="bearing" aria-hidden="true">
@@ -111,6 +134,7 @@
         </details>
       </div>
     </section>
+    <div class="drift" id="aquarium" aria-hidden="true"></div>
     <section class="setup" id="setup" aria-labelledby="setup-title">
       <div class="wrap">
         <div class="setup-intro">
@@ -119,6 +143,48 @@
           <p>Start with two computers you trust. Install The Fleet on the one you work from. The other Mac or Linux computer is your first ship.</p>
           <p>Already using Agent Bridge? <a href="#add">Check and add your ship</a>.</p>
           <p><a href="https://github.com/EthanSK/the-fleet#troubleshooting">Troubleshooting <span aria-hidden="true">↗</span></a></p>
+          <div class="moorings" role="group" aria-label="Setup shortcuts">
+            <svg aria-hidden="true" viewBox="0 0 400 264" preserveAspectRatio="none" fill="none">
+              <circle cx="200" cy="132" r="102" stroke="#d8954b" stroke-dasharray="1 6"/>
+              <circle cx="200" cy="132" r="82" stroke="#55877b" opacity=".4"/>
+              <path d="M66 55 Q136 56 200 132 C282 124 272 206 334 209 M66 209 C128 206 118 124 200 132 Q284 128 334 55" stroke="#4c392b" stroke-width="5"/>
+              <path d="M66 55 Q136 56 200 132 C282 124 272 206 334 209 M66 209 C128 206 118 124 200 132 Q284 128 334 55" stroke="#e4b56f" stroke-width="1.7"/>
+              <path d="M200 3v38 M200 223v38 M73 132h38 M289 132h38" stroke="#e4b56f"/>
+            </svg>
+            <a href="#command">
+              <svg viewBox="0 0 40 40" aria-hidden="true">
+                <path d="M20 3L35 12V28L20 37L5 28V12Z M13 26V14L26 26V14"/>
+              </svg>
+              Node.js
+            </a>
+            <a href="#command">
+              <svg viewBox="0 0 40 40" aria-hidden="true">
+                <path d="M12 11V8Q12 5 16 5H24Q28 5 28 9V16Q28 20 24 20H15Q10 20 10 25V28Q4 28 4 22V18Q4 12 10 12H20 M28 29V32Q28 35 24 35H16Q12 35 12 31V24 M30 12Q36 12 36 18V22Q36 28 30 28H20 M17 8H18 M22 32H23"/>
+              </svg>
+              Python 3
+            </a>
+            <a href="#pair">
+              <svg viewBox="0 0 40 40" aria-hidden="true">
+                <path d="m17 14 5-5a7 7 0 0 1 10 10l-6 6a7 7 0 0 1-10 0 M23 26l-5 5A7 7 0 0 1 8 21l6-6a7 7 0 0 1 10 0 M15 25l10-10"/>
+              </svg>
+              Agent Bridge
+            </a>
+            <a href="#pair">
+              <svg viewBox="0 0 40 40" aria-hidden="true">
+                <rect x="4" y="7" width="32" height="26" rx="4"/>
+                <path d="m10 15 6 5-6 5m11 0h8"/>
+              </svg>
+              SSH
+            </a>
+            <a href="https://github.com/EthanSK/the-fleet#different-networks">
+              <svg viewBox="0 0 40 40" aria-hidden="true">
+                <circle cx="20" cy="6" r="3.5"/><circle cx="6" cy="20" r="3.5"/>
+                <circle cx="20" cy="20" r="3.5"/><circle cx="34" cy="20" r="3.5"/>
+                <path d="M20 10v6M10 20h6m8 0h6M20 25v8"/>
+              </svg>
+              Tailscale<span>Optional</span>
+            </a>
+          </div>
         </div>
         <div class="steps">
           <details id="command" open>
@@ -136,7 +202,7 @@ the-fleet --version</code></pre>
           <details id="pair">
             <summary>On both computers · Pair with Agent Bridge</summary>
             <p>Use the same network or <a href="https://github.com/EthanSK/the-fleet#different-networks">connect with Tailscale</a>.</p>
-            <p>Already paired? <a href="#add">Check the connection</a>.</p></p>
+            <p>Already paired? <a href="#add">Check the connection</a>.</p>
             <p><strong>On the ship</strong>, install Python 3, Bash, tar and the tools your jobs need. Keep it awake. Leave The Fleet app on your own computer.</p>
             <p><strong>On both computers</strong>, enable SSH for the intended account. See <a href="https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac">Mac Remote Login</a> or <a href="https://documentation.ubuntu.com/server/how-to/security/openssh-server/">Ubuntu OpenSSH</a>. Pairing this way lets each computer sign in to the other account and run commands. Only pair computers you trust.</p>
             <p>In Terminal on each computer, check for the <a href="https://github.com/EthanSK/agent-bridge">Agent Bridge</a> command.</p>
@@ -183,7 +249,9 @@ mv -n "$file" "$HOME/.local/bin/agent-bridge"</code></pre>
         </div>
       </div>
     </section>
+    <div class="shelf" id="wreck" aria-hidden="true"></div>
   </main>
+  <button type="button" class="motion" aria-label="Pause animation" title="Pause animation" hidden></button>
   <footer>
     <nav class="wrap" aria-label="More links">
       <a class="brand" href="./"><img src="icon.png" width="42" height="42" alt="">The Fleet</a>

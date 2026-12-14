@@ -1,13 +1,59 @@
+// npm test --prefix tools/water checks the real exported rigs, the combat and the website playback clock. — GPT-6.3 Astra
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { watchWater } from '../../docs/water.js';
+import { watchWater, chooseSea } from '../../docs/water.js';
+import { fable } from './fable.js';
+import { seabed } from './seabed.js';
+import { canyon } from './canyon.js';
+import { DirectionalLight, FogExp2, Group, HemisphereLight, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { assets } from './ocean.js';
+import { wildlife } from './wildlife.js';
+import { crossings } from './breach.js';
+import { approach, rivals } from './rivals.js';
+import { installFlagship, flagship } from './flagship.js';
+import { animal, installFauna } from './fauna.js';
+import { animated } from './garden.js';
+import { lineOfSight, masked, marker } from './sight.js';
+import { firelight } from './fire.js';
+import { defence, ripples } from './squadron.js';
+import { readFile } from 'node:fs/promises';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { installGarden,fromReef } from './garden.js';
+import { detail } from './quality.js';
+import { chase, framing, height, trim } from './swell.js';
+import { encounter } from './encounter.js';
+import { helm, connectHelm } from './helm.js';
 
-function fixture(t, { webgl = true, reduced = false } = {}) {
+test('Choose a sea before the engine arrives and preserve the rest of its link',()=>{
+  const buttons=['high-seas','northern-lights','tempest','sunbreak'].map(sea=>Object.assign(new EventTarget(),{
+    dataset:{sea},setAttribute(name,value){this[name]=value;}
+  }));
+  const page={location:{href:'https://example.com/?sea=tempest&other=x#setup'},history:{
+    state:{a:2},
+    replaceState(state,unused,url){assert.equal(state.a,2);page.location.href=url.href;}
+  }};
+  const picker={querySelectorAll(){return buttons;}};
+  const selected=chooseSea(picker,page);
+  assert.equal(selected(),'tempest');
+  buttons[0].dispatchEvent(new Event('click'));
+  buttons[1].dispatchEvent(new Event('click'));
+  assert.equal(selected(),'northern-lights');
+  assert.deepEqual(buttons.map(b=>b['aria-pressed']),['false','true','false','false']);
+  assert.equal(page.location.href,'https://example.com/?sea=northern-lights&other=x#setup');
+  buttons[3].dispatchEvent(new Event('click'));
+  assert.equal(selected(),'sunbreak');
+  assert.equal(page.location.href,'https://example.com/?sea=sunbreak&other=x#setup');
+  assert.equal(chooseSea(picker,page)(),'sunbreak');
+  page.location.href='https://example.com/?sea=unknown';
+  assert.equal(chooseSea(picker,page)(),'high-seas');
+});
+
+function fixture(t, { webgl = true, reduced = false, deep = false } = {}) {
   const frames = new Map();
   const draws = [];
   const media = Object.assign(new EventTarget(), { matches: reduced });
   const canvas = Object.assign(new EventTarget(), { style: {}, getContext: () => webgl ? {} : null });
-  let observer, id = 0, loads = 0, creations = 0;
+  let observer, id = 0, loads = 0, creations = 0, failures = 0;
   const globals = {
     window: new EventTarget(),
     document: Object.assign(new EventTarget(), { hidden: false }),
@@ -25,16 +71,23 @@ function fixture(t, { webgl = true, reduced = false } = {}) {
     t.after(() => { delete globalThis[key]; });
   }
   const pending = Promise.withResolvers();
-  watchWater(canvas, () => { loads++; return pending.promise; });
+  let paused=false, onResize;
+  const picker=new EventTarget();
+  const pause=Object.assign(new EventTarget(),{classList:{contains:()=>paused}});
+  watchWater(canvas, () => { loads++; return pending.promise; }, {deep,pause,picker,unavailable(){ failures++; }});
   return {
     frames, draws, canvas,
+    select() { picker.dispatchEvent(new Event("click")); },
+    resize() { onResize(); },
+    pause(value) { paused=value; pause.dispatchEvent(new Event('click')); },
+    failures: () => failures,
     loads: () => loads,
     creations: () => creations,
-    view: isIntersecting => observer([{ isIntersecting }]),
+    view: (isIntersecting,intersectionRatio) => observer([{ isIntersecting,intersectionRatio }]),
     hidden(value) { document.hidden = value; document.dispatchEvent(new Event('visibilitychange')); },
     reduced(value) { media.matches = value; media.dispatchEvent(new Event('change')); },
     async loaded() {
-      pending.resolve({ createOcean() { creations++; return { draw: phase => draws.push(phase) }; } });
+      pending.resolve({ createOcean(canvas,context,refresh) { onResize=refresh; creations++; return { draw: phase => draws.push(phase) }; } });
       await pending.promise;
     },
     async offline() { pending.reject(new Error('offline')); await pending.promise.catch(() => {}); },
@@ -67,16 +120,17 @@ test('No renderer download offscreen, in a hidden tab or with reduced motion', a
   assert.equal(f.creations(), 1);
 });
 
-test('Single 24 fps loop keeps its phase through scrolling, tab switches, history and GPU recovery', async t => {
-  const f = fixture(t);
+for (const deep of [true,false]) test(`60 fps on ${deep?"reef":"surface"} keeps its phase through scrolling, pause, tab switches, history and context recovery`, async t => {
+  const f = fixture(t,{deep});
   f.view(true);
   await f.loaded();
   for (let i = 0; i < 120; i++) f.tick(1000 + i * 1000 / 120);
-  assert.equal(f.draws.length, 24);
+  assert.equal(f.draws.length, 60);
   let now = 2000;
   for (const [stop, start] of [
     [() => f.hidden(true), () => f.hidden(false)],
     [() => f.view(false), () => f.view(true)],
+    [() => f.pause(true), () => f.pause(false)],
     [() => window.dispatchEvent(new Event('pagehide')), () => window.dispatchEvent(new Event('pageshow'))],
     [() => f.reduced(true), () => f.reduced(false)],
     [() => f.canvas.dispatchEvent(new Event('webglcontextlost')), () => f.canvas.dispatchEvent(new Event('webglcontextrestored'))]
@@ -96,10 +150,51 @@ test('Single 24 fps loop keeps its phase through scrolling, tab switches, histor
   assert.equal(f.creations(), 1);
 });
 
+test('Switch seas and resize while paused without advancing play or starting another loop', async t=>{
+  const f=fixture(t);
+  f.view(true);
+  f.select();
+  await f.loaded();
+  f.tick(100);
+  f.tick(180);
+  f.select();
+  assert.deepEqual(f.draws,[0,.08]);
+  f.pause(true);
+  f.select();
+  f.resize();
+  assert.deepEqual(f.draws,[0,.08,.08,.08]);
+  f.hidden(true);
+  f.select();
+  f.hidden(false);
+  f.view(false);
+  f.resize();
+  f.view(true);
+  f.reduced(true);
+  f.select();
+  assert.equal(f.draws.length,4);
+  assert.equal(f.frames.size,0);
+  f.reduced(false);
+  f.pause(false);
+  f.tick(23000);
+  assert.equal(f.draws.at(-1),.08);
+  assert.equal(f.frames.size,1);
+});
+
+test('Collapse aquarium space only on a definitive failure, not during loading or pause', async t=>{
+  const f=fixture(t,{deep:true});
+  f.view(true);
+  f.pause(true);
+  assert.equal(f.failures(),0);
+  f.pause(false);
+  await f.offline();
+  assert.equal(f.failures(),1);
+});
+
 test('Missing WebGL leaves the illustration alone', t => {
   const f = fixture(t, { webgl: false });
   f.view(true);
   assert.equal(f.loads(), 0);
+  assert.equal(f.failures(), 1);
   assert.equal(f.frames.size, 0);
 });
 
@@ -112,4 +207,576 @@ test('A failed download retains the still art without a retry loop', async t => 
   assert.equal(f.frames.size, 0);
   assert.equal(f.loads(), 1);
   assert.equal(f.canvas.style.opacity, '0');
+});
+
+test('Pausing during a module download leaves the ship at rest until Play', async t => {
+  const f=fixture(t);
+  f.view(true);
+  f.pause(true);
+  await f.loaded();
+  assert.equal(f.creations(),0);
+  assert.equal(f.frames.size,0);
+  f.pause(false);
+  f.tick(60000);
+  assert.deepEqual(f.draws,[0]);
+  assert.equal(f.loads(),1);
+});
+
+test('Ahead is quiet for 12 visible seconds unless the visitor fires early', () => {
+  const game=encounter();
+  const {targets,view}=game.tick(11.99);
+  assert.equal(view,0);
+  assert.ok(targets.every(t=>t.phase==='waiting'));
+  game.tick(.02);
+  assert.equal(targets[0].phase,'approach');
+  assert.ok(targets.slice(1).every(t=>t.phase==='waiting'));
+  const early=encounter();
+  assert.equal(early.fire(),true);
+  assert.equal(early.tick(.6).score,0);
+  assert.equal(early.tick(.02).targets[0].hits,1);
+});
+
+test('Ships lose three separate pieces and return after sinking, exactly one point per ship',()=>{
+  const game=encounter();
+  const t=game.tick(12.2).targets[0];
+  for(let lap=0;lap<12;lap++){
+    for(let i=0;i<3;i++){
+      assert.ok(game.fire(t));
+      assert.equal(game.fire(t),false);
+      assert.equal(t.bursts[i].piece,i);
+      game.tick(.17);
+    }
+    assert.equal(t.phase,'flight');
+    assert.equal(game.tick(.12).score,lap+1);
+    assert.equal(t.phase,'burning');
+    assert.equal(game.tick(2.4).score,lap+1);
+    assert.equal(t.phase,'sunk');assert.equal(game.fire(t),false);
+    game.tick(.61);
+    assert.equal(t.phase,'approach');
+    assert.equal(t.hits,0);assert.equal(t.bursts.length,0);
+  }
+});
+
+test('Looking to either side reveals a distinct pair, and a shot remembers its ship',()=>{
+  const game=encounter();
+  for(const direction of [-1,1]){
+    game.look(direction);
+    const s=game.tick(.85);
+    assert.ok(s.pan*direction>.96);
+    const pair=s.targets.filter(t=>t.side===direction);
+    assert.equal(pair.length,2);
+    assert.ok(pair.every(t=>t.phase==='approach'));
+    const ship={x:4,y:3,z:12};
+    assert.equal(game.fire(pair[1],ship),true);
+    assert.deepEqual(pair[1].bursts[0].origin,ship);
+    assert.equal(pair[0].hits,0);
+  }
+  game.look(0);assert.ok(Math.abs(game.tick(1).pan)<.005);
+});
+
+test('Only a shield on the ship being attacked intercepts a returning shot',()=>{
+  for(const dest of [0,1,2]){
+    for(const protect of [0,1,2]){
+      const system=defence();
+      system.select(dest);
+      assert.equal(system.tick(5).missile,undefined);
+      const s=system.tick(.01,{x:2,y:1,z:4});
+      assert.equal(s.missile.dest,dest);
+      system.select(protect);system.raise();
+      const block=system.tick(2.6);
+      assert.equal(block.impact.block,dest===protect);
+      assert.equal(system.tick(2).active,0);
+    }
+  }
+});
+
+test('Overlapping blasts have distinct space and time, shared resources and a finite life',()=>{
+  const group=new Group();
+  const [first,second]=firelight(group,2);
+  first.show(7,3,4,1,.19,2,0);
+  second.show(-4,6,1,.52,.42,0,2);
+  const [core,sparks,other,embers]=group.children;
+  const uniforms=core.material.uniforms;
+  assert.deepEqual(embers.position.toArray(),[-4,6,1]);
+  assert.deepEqual(sparks.position.toArray(),[7,3,4]);
+  assert.equal(sparks.geometry,embers.geometry);
+  assert.equal(uniforms.field.value,other.material.uniforms.field.value);
+  assert.ok(uniforms.steps.value>other.material.uniforms.steps.value);
+  const start=core.position.y;
+  first.show(7,3,4,1,1.4,2,0);
+  assert.ok(core.position.y>start);
+  assert.equal(uniforms.age.value,1.4);
+  assert.equal(other.material.uniforms.age.value,.42);
+  assert.ok(core.visible&&!sparks.visible);
+  first.show(7,3,4,1,2.6,2,0);
+  assert.ok(!core.visible&&!sparks.visible&&other.visible&&embers.visible);
+  second.hide();
+  assert.ok(group.children.every(x=>!x.visible));
+});
+
+test('A block reaches both sides of the ship, even with the contact behind the sails',()=>{
+  const centre=new Vector3(5,7,-11);
+  const heading=new Vector3(1,2,-3);
+  const front=centre.clone().add(heading),back=centre.clone().sub(heading);
+  const burst=ripples(front,centre),reverse=ripples(back,centre);
+  assert.ok(burst.axis.distanceTo(heading.normalize())<1e-6);
+  const travel=burst.arrival[0]+reverse.arrival[0];
+  assert.ok(travel>.5&&travel<1);
+  const sections=new Set();
+  for(const [i,t] of burst.arrival.entries()){
+    assert.ok(Number.isFinite(t)&&t>=0&&t<=travel);
+    assert.ok(Math.abs(t+reverse.arrival[i]-travel)<1e-6);
+    sections.add(Math.floor(5*t/travel));
+  }
+  assert.equal(sections.size,5);
+  const move=new Vector3(0,12,0);
+  assert.deepEqual(ripples(front.add(move),centre.add(move)),burst);
+});
+
+test('Pointer travel moves only the camera. A return drag still suppresses click.',t=>{
+  fixture(t);
+  const deck=Object.assign(new EventTarget(),{getBoundingClientRect:()=>({width:800})});
+  const h=helm(),turns=[];
+  connectHelm(deck,h,v=>turns.push(v));
+  const send=(type,x,id=1)=>deck.dispatchEvent(Object.assign(new Event(type),
+    {pointerId:id,clientX:x,clientY:1,button:0}));
+  send('pointermove',55);send('pointerdown',20);send('pointermove',24);
+  send('pointermove',70,2);
+  assert.equal(h.dragged,false);assert.equal(turns.length,0);
+  send('pointermove',100);send('pointermove',20);send('pointerup',20);
+  assert.equal(turns.length,2);assert.equal(h.dragged,true);assert.equal(h.sample(10).position,0);
+  send('pointerdown',55);send('pointerup',55);assert.equal(h.dragged,false);
+  send('pointerdown',70);send('pointercancel',70);send('pointermove',170);
+  assert.equal(turns.length,2);
+  deck.dispatchEvent(Object.assign(new Event('keydown'),{key:'ArrowLeft'}));
+  assert.equal(turns.length,3);
+});
+
+test('Taking over the drag from a rocking ship marker keeps turning until release',t=>{
+  fixture(t);
+  const deck=Object.assign(new EventTarget(),{getBoundingClientRect:()=>({width:800})});
+  const h=helm(), turns=[];
+  connectHelm(deck,h,v=>turns.push(v));
+  const send=(type,x)=>deck.dispatchEvent(Object.assign(new Event(type),
+    {pointerId:7,clientX:x,clientY:8,button:0}));
+  send('pointerdown',180);
+  send('pointermove',150);
+  // The marker loses capture to the deck. Its event bubbles to the deck.
+  const transfer=Object.assign(new Event('lostpointercapture'),{pointerId:7});
+  Object.defineProperty(transfer,'target',{value:new EventTarget()});
+  deck.dispatchEvent(transfer);
+  send('pointermove',50);
+  assert.deepEqual(turns,[30/256,100/256]);
+  assert.equal(h.dragged,true);
+  send('lostpointercapture',50);
+  send('pointermove',10);
+  assert.equal(turns.length,2);
+});
+
+async function glb(file){
+  const bytes=await readFile(new URL('../../docs/'+file+'.glb',import.meta.url));
+  // Three uses browser globals for packed images. These tests need mesh
+  // and animation data. Chrome checks the actual texture rendering.
+  const {self,createImageBitmap}=globalThis;
+  const decoded=[];
+  globalThis.self=globalThis;
+  globalThis.createImageBitmap=async blob=>{
+    const png=Buffer.from(await blob.arrayBuffer());
+    const width=png.readUInt32BE(16),height=png.readUInt32BE(20);
+    decoded.push(png.toString('ascii',1,4)==='PNG'&&width>0&&height>0);
+    return {width,height};
+  };
+  try{
+    const model=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
+    assert.ok(decoded.length>0&&decoded.every(Boolean));
+    return model;
+  }finally{
+    if(self===undefined)delete globalThis.self;
+    else globalThis.self=self;
+    if(createImageBitmap===undefined)delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap=createImageBitmap;
+  }
+}
+
+test('A slow pod never blocks the helm. The birds join independently, and the dive shares both downloads',async t=>{
+  const names=['ship','reef','wildlife','wreck','pelagic'];
+  const urls=Object.fromEntries(names.map(name=>[name,name]));
+  const downloads=new Map();
+  t.mock.method(GLTFLoader.prototype,'loadAsync',url=>{
+    assert.ok(!downloads.has(url),url+' downloaded twice');
+    downloads.set(url,Promise.withResolvers());
+    return downloads.get(url).promise;
+  });
+  const surface=assets(urls,false);
+  const turn=()=>new Promise(resolve=>setImmediate(resolve,'waiting'));
+  assert.deepEqual([...downloads.keys()].sort(),['reef','ship','wildlife']);
+  downloads.get('ship').resolve(await glb('flagship'));
+  assert.equal(await Promise.race([surface.then(()=>'playing'),turn()]),'playing');
+  const life=wildlife();
+  const update=time=>life.advance(time,{},()=>{},trim);
+  update(0);
+  assert.equal(life.group.children.length,0);
+  const dive=assets(urls,true).then(()=>'diving');
+  assert.equal(downloads.size,5);
+  downloads.get('reef').resolve(await glb('reef'));
+  assert.equal(await Promise.race([dive,turn()]),'waiting');
+  update(3);
+  assert.equal(life.group.children.length,11);
+  downloads.get('wildlife').resolve(await glb('wildlife'));
+  assert.equal(await Promise.race([dive,turn()]),'diving');
+  update(15);
+  update(16);
+  const actors=life.group.children.filter(o=>o.name!=='Breach foam');
+  assert.equal(actors.length,18);
+  assert.equal(actors.filter(o=>o.name==='Petrel').length,11);
+  const foam=life.group.children.filter(o=>o.name==='Breach foam'&&o.visible);
+  assert.ok(foam.length>0);
+  assert.ok(foam.every(o=>o.geometry.attributes.position.array.every(Number.isFinite)));
+  update(16);
+  assert.equal(life.group.children.filter(o=>o.name==='Breach foam'&&o.visible).length,foam.length);
+  assert.equal(life.group.children.filter(o=>o.name==='humpback'&&o.visible).length,1);
+  for(const name of ['wreck','pelagic'])downloads.get(name).resolve(null);
+});
+
+test('A jump throws spray where the animal crosses the moving surface and nowhere else',()=>{
+  const arc={from:0,to:0,startX:5,startZ:4,dx:-10,dz:6};
+  const tide=(x,z,t)=>.5*t;
+  const hits=crossings(arc,0,4,5,1,tide);
+  assert.deepEqual(hits.map(h=>h.entry),[false,true]);
+  assert.ok(hits[1].age>hits[0].age);
+  for (const {x,z,age} of hits){
+    const phase=age/4;
+    assert.ok(Math.abs(x-(5-10*phase))<1e-6);
+    assert.ok(Math.abs(z-(4+6*phase))<1e-6);
+    assert.ok(Math.abs(20*phase*(1-phase)-1-tide(x,z,age))<.012);
+  }
+  assert.deepEqual(crossings(arc,0,4,5,1,()=>6),[]);
+});
+
+test('The exported Blender kelp, wings, bell and tendrils play independently in Three',async()=>{
+  installGarden(await glb('reef'));
+  for(const [name,tracks] of [['Jelly',3],['Petrel',1],['Atoll',1],['AtollB',1]]){
+    const a=fromReef(name),b=fromReef(name);
+    a.pose(.45);b.pose(1.7);
+    const weights=model=>{
+      const out=[];model.body.traverse(v=>out.push(...v.morphTargetInfluences??[]));return out;
+    };
+    // Check each animated mesh directly. Batching unchanged materials can
+    // vary the number of primitives that share a single weight track.
+    const first=weights(a),second=weights(b);
+    assert.ok(first.length>=tracks,name);
+    assert.ok(first.every((v,i)=>Number.isFinite(v)&&Math.abs(v-second[i])>1e-5),name);
+  }
+});
+
+test('Looking from port to starboard keeps the same world anchor and starts astern',()=>{
+  let low=Infinity,high=-Infinity,steep=0;
+  for(let step=0;step<960;step++){
+    const t=step/12;
+    const hull=trim(0,0,t,1);
+    low=Math.min(low,hull.y);high=Math.max(high,hull.y);steep=Math.max(steep,Math.abs(hull.pitch));
+    const ahead=chase(t,0,45,hull.y);
+    assert.ok(ahead.x>36&&ahead.z>12);
+    for(const pan of [-1,-.55,0,.55,1]){
+      const eye=chase(t,pan,45,hull.y);
+      assert.equal(eye.centre,ahead.centre);
+      assert.ok(Math.abs(Math.hypot(eye.x,eye.z)-45)<1e-6);
+      assert.ok(eye.eye>height(eye.x,eye.z,t)-.1);
+    }
+    assert.ok(Math.abs(hull.roll)<.7);
+  }
+  assert.ok(high-low>17&&steep>.48);
+  assert.equal(framing(390,700,true),0);
+  assert.equal(framing(1440,900,true),framing(1440,900,false));
+});
+
+test('Adaptive quality needs repeated slow measurements, then steady spare capacity',()=>{
+  const lod=detail();
+  const sample=(frames,rate)=>{for(let i=0;i<frames;i++)lod.sample(1/rate);};
+  sample(600,60);sample(52,20);assert.equal(lod.tier,0);
+  sample(60,20);assert.equal(lod.tier,1);
+  sample(101,20);assert.equal(lod.tier,2);
+  sample(450,60);assert.equal(lod.tier,2);
+  sample(1320,60);assert.equal(lod.tier,0);
+});
+
+test('Recurring slow frames still count when a longer frame also stalls',()=>{
+  const lod=detail();
+  for(let i=0;i<10;i++){
+    for(let j=0;j<30;j++)lod.sample(.05);
+    lod.sample(.84);
+  }
+  assert.equal(lod.tier,2);
+});
+
+test('An unsuccessful upgrade backs off but eventually tries again',()=>{
+  const lod=detail();
+  let changes=0;
+  for(let t=0;t<120;){
+    const dt=lod.tier===0?1/21:1/60;
+    t+=dt;
+    if(lod.sample(dt))changes++;
+  }
+  assert.ok(changes>=3&&changes<=5,'changes in two minutes: '+changes);
+  assert.equal(lod.tier,1);
+  for(let i=0;i<180*60;i++)lod.sample(1/60);
+  assert.equal(lod.tier,0);
+});
+
+test('One long pause cannot lower quality. Repeated severe stalls can.',()=>{
+  const lod=detail();
+  lod.sample(8);
+  for(let i=0;i<160;i++)lod.sample(1/60);
+  assert.equal(lod.tier,0);
+  for(let i=0;i<12;i++)lod.sample(1.1);
+  assert.equal(lod.tier,1);
+  lod.sample(0);
+  for(let i=0;i<60;i++)lod.sample(1/60);
+  assert.equal(lod.tier,1);
+});
+
+test('A section touching the viewport edge with no visible pixels is idle', async t => {
+  const page = fixture(t);
+  page.view(true,0);
+  assert.equal(page.loads(),0);
+  page.view(true,.0005);
+  await page.loaded();
+  page.tick(0);
+  page.view(true,0);
+  assert.equal(page.frames.size,0);
+});
+
+test('Repeat visits restore measured detail and recover when the scene runs smoothly', t => {
+  const memory = new Map();
+  const localStorage={getItem:k=>memory.get(k), setItem:(k,v)=>memory.set(k,v)};
+  globalThis.window={localStorage};
+  t.after(()=>{delete globalThis.window;});
+  const read=(at=10)=>detail('high-seas',()=>at);
+  let lod=read();
+  const frames=(count,dt)=>{for(let i=0;i<count;i++)lod.sample(dt);};
+  // The animation clock emits zero on resume. A long *visible* frame,
+  // on the other hand, is measured like all other visible frames.
+  for (const delay of [0,10,3]) {frames(52,.05); lod.sample(delay); lod.sample(0);}
+  assert.equal(read().tier,0);
+  frames(206,.05);
+  assert.equal(lod.tier,2);
+  assert.equal(detail('aquarium').tier,0);
+  assert.equal(read(8*86400000).tier,0);
+  lod=read();
+  assert.equal(lod.tier,2);
+  frames(1500,1/60);
+  assert.equal(read().tier,0);
+  const [key]=memory.keys();
+  const v=JSON.parse(memory.get(key));
+  for(const invalid of [null,{},'garbage',{...v,tier:15},{...v,tier:2,version:'old'},{...v,tier:2,at:30}]){
+    memory.set(key,JSON.stringify(invalid));
+    assert.equal(read().tier,0);
+  }
+  memory.set(key,'broken');
+  assert.equal(read().tier,0);
+  Object.defineProperty(window,'localStorage',{get(){throw Error('denied');}});
+  lod=read();
+  frames(100,.05);
+  assert.equal(lod.tier,1);
+});
+
+test('Only a clear view of a ship gets a marker',()=>{
+  const a={x:0,y:5,z:0},b={x:30,y:0,z:0};
+  assert.ok(lineOfSight(a,b,.5,()=>0,2)<1);
+  assert.ok(lineOfSight(a,b,.5,x=>Math.max(0,10-Math.abs(x-15)),2)>12.5);
+  const near={x:.5,y:.52,w:.14,h:.22},far={x:.48,y:.5,w:.061,h:.09};
+  assert.ok(masked(far,.48,.53,[near,far]));
+  assert.ok(!masked(near,.5,.51,[near,far]));
+  assert.ok(!masked(far,.29,.53,[near,far]));
+});
+
+test('Marker positions respect the real screen edges, neighbouring ships and the text',()=>{
+  const view={fullWidth:844,fullHeight:390,offsetX:0};
+  const ship={x:.24,y:.57,w:.03,h:.06};
+  assert.ok(marker(ship,view,[],[ship]));
+  assert.equal(marker(ship,{...view,offsetX:-140},[],[ship]),undefined);
+  for(const fullWidth of [320,390,844,1000,1720]){
+    const placed=[];
+    for(let i=0;i<=100;i++){
+      const hit={...ship,x:i/100,y:.58+.28*Math.sin(i*.51)};
+      const label=marker(hit,{...view,fullWidth},placed,[hit]);
+      if(!label)continue;
+      const {x,y}=label;
+      assert.ok(x*fullWidth>=20&&(1-x)*fullWidth>=20);
+      assert.ok(y*390>=19&&(1-y)*390>=(fullWidth<=760?117:19));
+      for(const p of placed)assert.ok(Math.hypot((x-p.x)*fullWidth,(y-p.y)*390)>=42);
+      placed.push(label);
+    }
+    assert.ok(placed.length>9);
+  }
+});
+
+test('The nine sailors, canvas and paddle wheel are animated by the exported flagship',async()=>{
+  const model=await glb('flagship');
+  installFlagship(model);
+  const {ship,advance}=flagship();
+  const crew=[],cloth=[];
+  ship.traverse(n=>{
+    if(n.userData.station)crew.push(n);
+    if(n.userData.fabric)cloth.push(n);
+  });
+  assert.equal(crew.length,9);
+  assert.ok(cloth.length>3);
+  const wheel=ship.getObjectByName('Portwheel');
+  function pose(t,gust){
+    advance(t,{gust});
+    ship.updateMatrixWorld();
+    return {
+      wheel:wheel.matrixWorld.toArray(),
+      fabric:cloth.flatMap(n=>n.morphTargetInfluences),
+      people:crew.map(n=>{
+        const out=[];
+        n.traverse(part=>out.push(...part.matrixWorld.elements));
+        return out;
+      })
+    };
+  }
+  const a=pose(.21,.07),b=pose(1.22,.89);
+  assert.notDeepEqual(a.wheel,b.wheel);
+  assert.notDeepEqual(a.fabric,b.fabric);
+  crew.forEach((n,i)=>assert.notDeepEqual(a.people[i],b.people[i],n.name));
+});
+
+test('Select an escort and fire without advancing time or leaving the current world',async t=>{
+  fixture(t);
+  installFauna(await glb('wildlife'));
+  installFlagship(await glb('flagship'));
+  installGarden(await glb('reef'));
+  const control=()=>Object.assign(new EventTarget(),{
+    style:{},classList:{contains:()=>false,toggle(){},add(){},remove(){}},
+    setAttribute(k,v){this[k]=v;},getAttribute(k){return this[k];}
+  });
+  document.createElement=control;
+  const buttons=new Map();
+  const deck=Object.assign(control(),{
+    querySelector(k){if(!buttons.has(k))buttons.set(k,control());return buttons.get(k);},
+    querySelectorAll(){return [];},appendChild(){},contains(){return true;}
+  });
+  const engine=helm();
+  const game=rivals({querySelector:()=>deck},null,engine);
+  const {ship}=flagship();
+  const camera=new PerspectiveCamera(42,2,.5,4000);
+  camera.position.set(40,9,22);camera.lookAt(0,5,0);
+  camera.setViewOffset(1600,800,-270,0,1600,800);
+  camera.updateMatrixWorld();
+  const f={dt:0,width:70,distance:45,offset:.17};
+  game.prepare(f);
+  game.advance(0,f,camera,ship,()=>{});
+  const key=code=>deck.dispatchEvent(Object.assign(new Event('keydown'),{code}));
+  key('Digit2');
+  buttons.get('[data-fire]').dispatchEvent(new Event('click'));
+  const first=f.game.targets[0].bursts[0];
+  assert.equal(first.origin.friend,1);
+  assert.equal(first.origin.x,f.hulls[0].position.x);
+  assert.equal(first.origin.z,f.hulls[0].position.z);
+  const retained={...first.origin};
+  f.dt=.18;
+  game.prepare(f);
+  game.advance(.18,f,camera,ship,()=>{});
+  key('Digit3');
+  buttons.get('[data-fire]').dispatchEvent(new Event('click'));
+  assert.equal(f.game.targets[0].bursts[1].origin.friend,2);
+  assert.deepEqual(first.origin,retained);
+  game.pause(true);
+  game.prepare(f);
+  buttons.get('[data-fire]').dispatchEvent(new Event('click'));
+  assert.equal(f.game.targets[0].hits,2);
+});
+
+test('The swimming library and wreck preserve animation after glTF import',async()=>{
+  installFauna(await glb('wildlife'));
+  for(const name of ['shark','humpback','dolphin','tang','clownfish','silver','butterfly']){
+    const a=animal(name),b=animal(name);
+    a.swim(1.7);b.swim(4.5);
+    assert.notDeepEqual(a.body.children[0].morphTargetInfluences,b.body.children[0].morphTargetInfluences);
+  }
+  for(const [file,names] of [['pelagic',['Turtle','Manta','Octopus']],['wreck',['Wreck']]]){
+    const asset=await glb(file);
+    for(const name of names){
+      const {body,pose}=animated(asset,name);
+      const capture=t=>{
+        pose(t);body.updateMatrixWorld();
+        const result=[];
+        body.traverse(o=>result.push(...o.matrixWorld.elements,...o.morphTargetInfluences??[]));
+        return result;
+      };
+      assert.notDeepEqual(capture(.35),capture(1.4),name);
+    }
+  }
+});
+
+test('Every approach clears the full camera orbit even when looking away',()=>{
+  for(const target of encounter().tick(0).targets){
+    for(const [width,distance,offset] of [[47,62,0],[70,45,.17],[63,77,.2],[122,45,.17]]){
+      for(let t=0;t<=35;t+=.25){
+        const {x,z,far,scale}=approach({...target,phase:'approach',age:t},1,t,{width,distance,offset});
+        assert.ok(Math.hypot(x,z)>=distance+17.99);
+        assert.ok(scale>.49&&scale<1.04);
+        assert.ok(far>20);
+      }
+    }
+  }
+});
+
+test('Returning from Sunbreak restores the lights and haze in the other seas',()=>{
+  const scene=new Scene(),sun=new DirectionalLight(),fill=new DirectionalLight();
+  const sky=new HemisphereLight(0x447788,0x102030),boat=new Group();
+  sun.position.set(12,25,-32);
+  fill.position.set(-7,3,4);
+  scene.fog=new FogExp2(0x97a1a9,.0069);
+  const start=[sun.position.clone(),fill.position.clone(),sky.groundColor.clone(),scene.fog.density];
+  const world=fable(null,{});
+  for(const tier of [0,1,2,0]){
+    scene.add(world.skyPlane,world.sea);
+    world.resize({getDrawingBufferSize:s=>s.set(1730,900)},tier);
+    const frame={dt:.03,az:1.2,horizon:.63,width:60,offset:.14,distance:46,hulls:[boat]};
+    world.light(3,frame,{sun,fill,sky,scene,boat});
+    world.advance(3,frame);
+    assert.notDeepEqual(sun.position,start[0]);
+    assert.equal(world.sea.children.length,5);
+    assert.equal(world.sea.children[0].material.uniforms.steps.value,[16,12,8][tier]);
+    scene.remove(world.skyPlane,world.sea);
+    assert.deepEqual([sun.position,fill.position,sky.groundColor,scene.fog.density],start);
+  }
+});
+
+test('The outer reef recedes as the reader descends and leaves the channel clear',async()=>{
+  installGarden(await glb('reef'));
+  const root=new Group(),advance=canyon(root,{});
+  for(const span of [11,45]){
+    advance({span,offset:0});
+    const middle=root.children.filter(g=>g.visible && Math.abs(g.position.y)<12);
+    assert.ok(middle.some(g=>g.position.x<0)&&middle.some(g=>g.position.x>0));
+    assert.ok(middle.every(g=>g.children.length && g.children.every(m=>m.geometry.attributes.position.count>0)));
+    const previous=middle.map(g=>new Vector3().copy(g.position));
+    advance({span,offset:1});
+    for(const [i,g] of middle.entries()){
+      const projected=g.position.clone().sub(previous[i]).y/(1-g.position.z/28);
+      assert.ok(projected>0&&projected<17.6);
+      assert.ok(Math.abs(g.position.x)/(1-g.position.z/28)>span*.49);
+    }
+  }
+});
+
+test('The wreck sits on a seabed reaching the lens, even in portrait',async()=>{
+  const root=new Group();
+  const assets={wreck:glb('wreck'),pelagic:glb('pelagic')};
+  const advance=seabed(root,assets,{classList:{add(){}}},m=>m);
+  await Promise.all(Object.values(assets));
+  const site=root.getObjectByName('Wreck').parent;
+  const floor=site.children.find(o=>o.material?.uniforms?.reach);
+  for(const span of [8,11,22,46,66]){
+    for(let time=0;time<60;time+=.41){
+      advance(time,{span,last:.5,midway:-1,cursor:[0,0],energy:0,ice:0});
+      const edge=site.position.z+site.scale.z*(1.2+floor.material.uniforms.reach.value);
+      assert.ok(edge>=27);
+      const octopus=root.getObjectByName('Octopus');
+      assert.ok(octopus.position.y>site.position.y+.2*octopus.scale.y);
+    }
+  }
 });

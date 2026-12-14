@@ -48,6 +48,7 @@ pack_ship Navigators 416x411+838+412
 pack_row Navigators 823 1254 413 837 1254
 magick montage "$temp"/ship-*.png -tile 6x5 -geometry +0+0 -background none \
   -strip "PNG32:$art/Steamships.png"
+cwebp -quiet -q 93 -m 6 tools/Artwork/Storm.png -o docs/storm.webp
 cwebp -quiet -q 88 -m 6 "tools/Artwork/BlackFlag.png" -o docs/flagship.webp
 cwebp -quiet -q 90 -m 6 -resize 1440 1200 "$art/Steamships.png" -o docs/ships.webp
 magick desktop/Resources/FleetShips.png -resize 192x192 -strip docs/icon.png

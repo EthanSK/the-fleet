@@ -1,72 +1,125 @@
-// The illustration works on its own. Only load Three.js when the sea comes into view.
-// Keep the same wave phase across tabs, scrolling and page restores. — GPT-6.3 Astra
-export function watchWater(canvas, load = () => import(canvas.dataset.water)) {
+// Separate visibility clocks let us leave the ship at the surface while the
+// fish keep moving below. Hidden time never advances a round. — GPT-6.3 Astra
+export function watchWater(canvas, load = () => import(canvas.dataset.water), options = {}) {
+  const {pause, deep = false, ready = () => {}} = options;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let inView = false;
   let onPage = true;
   let lost = false;
   let loading = false;
-  let context;
-  let factory;
-  let ocean;
-  let frame;
-  let previous;
+  let context, factory, ocean, frame, previous;
   let next = 0;
   let seconds = 0;
+  const interval = 1000 / 60;
+  const stopped = () => motion.matches || pause?.classList.contains('still');
+  const exposed = () => onPage && inView && !document.hidden && !lost && !motion.matches &&
+    (!deep || !options.region || window.scrollY>0);
+  const visible = () => exposed() && !stopped();
+  const hero = canvas.closest?.('.hero');
+  const controls = hero?.querySelector('.helm');
 
-  const visible = () => onPage && inView && !document.hidden && !motion.matches && !lost;
-  const interval = 1000 / 24;
-
+  function unavailable() {
+    options.unavailable?.();
+    poster();
+  }
+  function poster() {
+    ocean?.leave?.();
+    canvas.style.opacity = '0';
+    hero?.classList.remove('sailing');
+    if (hero) document.querySelector('.seas').hidden=true;
+    if (controls) controls.hidden = true;
+  }
+  function draw(elapsed) {
+    try {
+      ocean.draw(seconds, elapsed);
+      return true;
+    } catch (error) {
+      console.warn('Could not draw the ocean',error);
+      lost = true;
+      unavailable();
+      return false;
+    }
+  }
+  // The picker could say Northern Lights over a frozen sunset. Paint
+  // the new choice or aspect ratio once at exactly the paused time.
+  // Found and fixed by GPT-6.3 Astra.
+  function refreshStill() {
+    if (ocean && stopped() && exposed()) draw(0);
+  }
+  options.picker?.addEventListener('click', refreshStill);
   function animate(now) {
     frame = undefined;
     if (!visible()) return;
-    if (now >= next) {
-      if (previous !== undefined) seconds += Math.min(now - previous, 100) / 1000;
+    if (now + 0.4 >= next) {
+      const elapsed = previous === undefined ? 0 : (now - previous) / 1000;
+      seconds += Math.min(elapsed, .1);
       next = previous === undefined || now - next >= interval ? now + interval : next + interval;
       previous = now;
-      ocean.draw(seconds);
-      if (canvas.style.opacity !== '1') canvas.style.opacity = '1';
+      if (!draw(elapsed)) return;
+      if (canvas.style.opacity !== '1') {
+        canvas.style.opacity = '1';
+        hero?.classList.add('sailing');
+        ready();
+      }
+      if (controls?.hidden) controls.hidden = false;
     }
     frame = requestAnimationFrame(animate);
   }
 
   function update() {
+    ocean?.pause?.(!visible());
     if (!visible()) {
       if (frame !== undefined) cancelAnimationFrame(frame);
       frame = previous = undefined;
       next = 0;
-      if (motion.matches || lost) canvas.style.opacity = '0';
+      if (motion.matches || lost) poster();
+      // Leave the way back to the site available even on a paused,
+      // full-screen landscape deck. — GPT-6.3 Astra
+      if (controls && stopped()) controls.hidden = !hero.closest('.at-sea');
       return;
     }
     if (!ocean && factory) {
       try {
-        ocean = factory(canvas, context);
-      } catch {
+        ocean = factory(canvas, context, refreshStill);
+      } catch (error) {
+        console.warn('Could not start the ocean',error);
         factory = undefined;
-        return; // Keep the still illustration on unsupported GPUs.
+        unavailable();
+        return;
       }
     }
     if (ocean) {
       if (frame === undefined) frame = requestAnimationFrame(animate);
     } else if (!loading) {
       context = canvas.getContext('webgl2', {
-        alpha: true, antialias: false, powerPreference: 'low-power'
+        alpha: true, antialias: false, powerPreference: 'default'
       });
-      if (!context) return;
+      if (!context) { unavailable(); return; }
       loading = true;
       load().then(({ createOcean }) => {
         factory = createOcean;
         update();
-      }).catch(() => { canvas.style.opacity = '0'; });
+      }).catch(unavailable);
     }
   }
 
   new IntersectionObserver(entries => {
-    inView = entries.at(-1).isIntersecting;
+    // Adjacent sections can touch at zero area when arriving at #example.
+    // Found and fixed by GPT-6.3 Astra.
+    const entry = entries.at(-1);
+    inView = entry.isIntersecting && entry.intersectionRatio !== 0;
     update();
-  }).observe(canvas);
+  }, {threshold: [0, 0.00001]}).observe(options.region ?? canvas);
   document.addEventListener('visibilitychange', update);
+  if (deep) {
+    document.addEventListener('voyagechange',update);
+    let atTop=window.scrollY===0;
+    window.addEventListener('scroll',()=>{
+      if((window.scrollY===0)!==atTop){atTop=!atTop;update();}
+    },{passive:true});
+  }
   motion.addEventListener('change', update);
+  pause?.addEventListener('click', update);
   window.addEventListener('pagehide', () => { onPage = false; update(); });
   window.addEventListener('pageshow', () => { onPage = true; update(); });
   canvas.addEventListener('webglcontextlost', event => {
@@ -77,15 +130,92 @@ export function watchWater(canvas, load = () => import(canvas.dataset.water)) {
   canvas.addEventListener('webglcontextrestored', () => { lost = false; update(); });
 }
 
+// The version buttons work while the first models travel over the network.
+// Only the final choice starts a world. Keep the link shareable, including
+// any open setup step. — GPT-6.3 Astra
+export function chooseSea(picker, page = window) {
+  const buttons = Array.from(picker.querySelectorAll('button:not([hidden])'));
+  const initial = new URL(page.location.href).searchParams.get('sea');
+  let active;
+  function select(button) {
+    for (const b of buttons) b.setAttribute('aria-pressed',String(b === button));
+    active = button.dataset.sea;
+  }
+  select(buttons.find(b=>b.dataset.sea === initial) ?? buttons[0]);
+  for (const button of buttons) button.addEventListener('click', () => {
+    if (button.dataset.sea === active) return;
+    select(button);
+    const url = new URL(page.location.href);
+    url.searchParams.set('sea',active);
+    page.history.replaceState(page.history.state,'',url);
+  });
+  return () => active;
+}
+
 if (typeof document !== 'undefined' && 'IntersectionObserver' in window && 'ResizeObserver' in window) {
-  const sea = document.querySelector('canvas[data-water]');
-  if (sea) {
-    // A deep link may briefly expose the top of the page before the browser
-    // positions its anchor. Observe after the initial layout and scroll.
-    if (location.hash && document.readyState !== 'complete') {
-      window.addEventListener('load', () => requestAnimationFrame(() => watchWater(sea)), { once: true });
-    } else {
-      watchWater(sea);
+  const sea = document.querySelector('[data-water]');
+  const depths = document.querySelector('[data-depths]');
+  const pause = document.querySelector('.motion');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  function start() {
+    let active = false;
+    function ready() {
+      active = true;
+      pause.hidden = motion.matches;
     }
+    motion.addEventListener('change', () => { pause.hidden = !active || motion.matches; });
+    pause.addEventListener('click', () => {
+      const stopped = pause.classList.toggle('still');
+      pause.title = stopped ? 'Play animation' : 'Pause animation';
+      pause.setAttribute('aria-label',pause.title);
+      document.body.classList.toggle('paused',stopped);
+    });
+    // Pause could cover Set sail where the controls passed the bottom
+    // corner on a narrow screen. Check only on layout and scroll events.
+    // Found and fixed by GPT-6.3 Astra.
+    const helm = document.querySelector('.helm');
+    const clearHelm = () => {
+      const box = helm.getBoundingClientRect();
+      pause.classList.toggle('clear-helm', box.right > window.innerWidth - 60 &&
+        box.bottom > window.innerHeight - 58 && box.top < window.innerHeight);
+    };
+    const resize = new ResizeObserver(clearHelm);
+    resize.observe(helm);
+    resize.observe(sea);
+    window.addEventListener('scroll', clearHelm, {passive:true});
+    window.addEventListener('resize', clearHelm);
+    const picker = document.querySelector('.seas');
+    const selection = chooseSea(picker);
+    watchWater(sea, async () => {
+      picker.setAttribute('aria-busy','true');
+      picker.hidden = false;
+      const storm = new Image();
+      storm.src = sea.dataset.storm;
+      const [module] = await Promise.all([import(sea.dataset.water), storm.decode()]);
+      await module.assets(sea.dataset,false);
+      return {createOcean: (canvas,context,refresh) => module.createOcean(canvas,context,storm,selection,refresh)};
+    }, {pause,picker,ready(){
+      picker.removeAttribute('aria-busy');
+      ready();
+    }});
+    watchWater(depths, async () => {
+      const module=await import(sea.dataset.water);
+      await module.assets(sea.dataset,true);
+      return {createOcean:module.createAquarium};
+    }, {pause,picker,deep:true,ready,unavailable,region:depths.closest('.deep').querySelector('.submerged')});
+  }
+  let canDive = true;
+  const depthLayout = () => document.body.classList.toggle('exploring', canDive && !motion.matches);
+  function unavailable() {
+    canDive = false;
+    depthLayout();
+  }
+  if (sea && depths && pause) {
+    depthLayout();
+    motion.addEventListener('change',depthLayout);
+    // Position initial anchors before deciding which side of the water to load.
+    if (location.hash && document.readyState !== 'complete') {
+      window.addEventListener('load', () => requestAnimationFrame(start), { once: true });
+    } else start();
   }
 }

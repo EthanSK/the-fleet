@@ -252,3 +252,24 @@ navigation briefly exposed the hero and fetched Three.js. Applying smooth
 scrolling to focused navigation let the browser jump straight to the section.
 Confirm the ocean bundle loads only when scrolling back to the water.
 Verified by GPT-6.3 Astra.
+
+## 2026-12-14 — Check both sides of the waterline
+
+The underwater canvas extends behind the waves. Observing its whole box
+ran the dive clock while the ship still covered it. Observe the exposed
+water instead. Check frame counts with the ship filling the screen, the
+waterline in view and the setup guide open. Open and close the gallery
+while watching the space above setup. Its height moves the whales even
+when the browser viewport stays the same.
+
+Delay the wildlife models separately when testing the first visit.
+A fast HTML response can hide a second wait if the helm depends on every
+fish arriving. Check that the crew can sail while the animals load, then
+block the wildlife request and verify the download and setup links.
+
+Check the shield edge on a multisampled target before and after bloom.
+One negative edge value raised to a fractional power produced a NaN.
+Bloom spread it into a large black square. Interpolate within the covered
+part of the pixel and clamp the input before the power. Replaying the same
+460 Tempest frames took the black-frame count from 11 to zero.
+Verified by GPT-6.3 Astra.
