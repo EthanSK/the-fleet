@@ -24,7 +24,7 @@ export function breakers(storm,cells) {
   noise.needsUpdate=true;
   const uniforms={
     time:{value:0},cells:{value:cells},sky:{value:sky},noise:{value:noise},screen:{value:new Vector2()},
-    cameraPlane:{value:new Vector4()},frame:{value:new Vector4()},
+    shore:{value:new Vector2(-10000,-10000)},cameraPlane:{value:new Vector4()},frame:{value:new Vector4()},
     trains:{value:trains.map(w=>new Vector4(...w))},
     squad:{value:Array.from({length:7},()=>new Vector4())},
     vortices:{value:new Vector4()},burn:{value:new Vector4()},impact:{value:0},night:{value:0},
@@ -113,6 +113,7 @@ export function breakers(storm,cells) {
   const water=new ShaderMaterial({
     uniforms,side:DoubleSide,
     vertexShader:`
+      uniform vec2 shore;
       uniform vec4 trains[${trains.length}],cameraPlane,frame;
       uniform float time;
       varying vec3 world,normalSea;
@@ -122,7 +123,7 @@ export function breakers(storm,cells) {
         vec2 right=cameraPlane.xy;
         vec2 back=vec2(-right.y,right.x);
         float across=((uv.x-.5)*1.52-frame.x)*cameraPlane.z*depth;
-        vec2 p=right*across+back*(cameraPlane.w-depth);
+        vec2 p=cameraPosition.xz+right*across-back*depth;
         vec2 grad=vec2(0.);
         vec2 drift=vec2(0.);
         vec3 derivative=vec3(1.,0.,1.);
@@ -139,6 +140,11 @@ export function breakers(storm,cells) {
           derivative-=steep*s*amp/k*vec3(w.x*w.x,w.x*w.y,w.y*w.y);
           grad+=w.xy*amp*c*(1.+.84*s);
         }
+        float shelter=mix(.045,1.,smoothstep(30.,62.,distance(p,shore)));
+        y*=shelter;
+        drift*=shelter;
+        grad*=shelter;
+        derivative=mix(vec3(1.,0.,1.),derivative,shelter);
         float jacobian=derivative.x*derivative.z-derivative.y*derivative.y;
         normalSea=vec3(grad.y*derivative.y-grad.x*derivative.z,
                        jacobian,grad.x*derivative.y-grad.y*derivative.x);
@@ -305,6 +311,7 @@ export function breakers(storm,cells) {
     advance(t,frame) {
       const {az,distance,width,offset,horizon,night,impact,battle,fireX,fireLight}=frame;
       uniforms.time.value=t;
+      if(frame.cove)uniforms.shore.value.set(frame.cove.x,frame.cove.z);
       for(const spin of funnels)spin.visible=!frame.polar;
       uniforms.vortices.value.set(-153+8*Math.sin(.16*t),-20+6*Math.cos(.27*t),
         -102+6*Math.sin(.18*t),-144+8*Math.cos(.22*t));

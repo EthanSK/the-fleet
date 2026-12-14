@@ -23,9 +23,9 @@
   <meta name="twitter:description" content="Run builds and tests on your other Macs and Linux machines, straight from your terminal, Mac app or coding agent.">
   <meta name="twitter:image" content="https://ethansk.github.io/the-fleet/social.jpg?v=74f0dd921710">
   <meta name="twitter:image:alt" content="A steampunk pirate ship with black sails and a brass paddle wheel under a full moon.">
-  <link rel="stylesheet" href="fleet.css?v=752220951120">
+  <link rel="stylesheet" href="fleet.css?v=4ecd18e1576e">
   <noscript><style>.choices, .chart-intro > p, .shelf { display: none; } .ships { margin-top: 2rem; }</style></noscript>
-  <script type="module" src="water.js?v=a01e2496d546"></script>
+  <script type="module" src="water.js?v=0a01f35f90f3"></script>
   <script defer src="fleet.js?v=45bcd891bfcb"></script>
 </head>
 <body>
@@ -34,9 +34,9 @@
     <nav class="wrap" aria-label="Main">
       <a class="brand" href="./"><img alt="" src="icon.png" width="50" height="50">The Fleet</a>
       <div class="seas" role="group" aria-label="Choose a version" hidden>
-        <button type="button" data-sea="high-seas" aria-pressed="true">High Seas<small>Codex</small></button>
+        <button type="button" data-sea="high-seas" aria-pressed="false">High Seas<small>Codex</small></button>
         <button type="button" data-sea="northern-lights" aria-pressed="false">Northern Lights<small>Codex</small></button>
-        <button type="button" data-sea="tempest" aria-pressed="false">Tempest<small>Opus</small></button>
+        <button type="button" data-sea="tempest" aria-pressed="true">Tempest<small>Opus</small></button>
         <button type="button" data-sea="sunbreak" aria-pressed="false">Sunbreak<small>Fable</small></button>
       </div>
       <a class="example-link" href="#example">How it works</a>
@@ -50,9 +50,9 @@
         <div class="flagship" aria-hidden="true">
           <img src="flagship.webp?v=9bf48d4e28b1" alt="" width="2172" height="724" fetchpriority="high">
         </div>
-        <canvas data-ship="./flagship.glb?v=bdc2d42e9fe0" data-wreck="./wreck.glb?v=d75d285424ba" data-pelagic="./pelagic.glb?v=1d7a5cfd3538" data-wildlife="./wildlife.glb?v=16a65a5a93cf" data-reef="./reef.glb?v=c4ca32ab9a95" data-storm="./storm.webp?v=5fc8acee8b8d" data-water="./ocean.js?v=8097f9cd76a5" width="0" height="0" aria-hidden="true"></canvas>
+        <canvas data-island="./island.glb?v=bb80cc3ed7d6" data-ship="./flagship.glb?v=bdc2d42e9fe0" data-wreck="./wreck.glb?v=d75d285424ba" data-pelagic="./pelagic.glb?v=1d7a5cfd3538" data-wildlife="./wildlife.glb?v=16a65a5a93cf" data-reef="./reef.glb?v=e856af65c351" data-storm="./storm.webp?v=5fc8acee8b8d" data-water="./ocean.js?v=67615e5a216f" width="0" height="0" aria-hidden="true"></canvas>
         <div class="helm" role="group" aria-label="Look around the flagship" aria-describedby="sailing-guide" hidden>
-          <span id="sailing-guide" hidden>Drag to look around. Click a red sail three times to sink the ship. Use the arrow keys to turn the camera, A, W and D for views, and F to fire. Keys 1 to 3 select a friendly ship and S activates its shield. Set sail keeps the ship in view while you browse.</span>
+          <span id="sailing-guide" hidden>Drag to look around. Click a red sail three times to sink the ship. Select the island to sail over and dock. Use the arrow keys to turn the camera, A, W and D for views, and F to fire. Keys 1 to 3 select a friendly ship and S activates its shield. Set sail keeps the ship in view while you browse.</span>
           <button type="button" data-view="-1" aria-pressed="false" title="Look to port (A)">‹ Port</button>
           <button type="button" data-view="0" aria-pressed="true" title="Look ahead (W)">Ahead</button>
           <button type="button" data-view="1" aria-pressed="false" title="Look to starboard (D)">Starboard ›</button>
@@ -61,7 +61,15 @@
           <output title="Ships sunk" aria-label="Ships sunk">0</output>
           <button type="button" data-voyage aria-pressed="false" title="Keep sailing while you scroll">Set sail</button>
         </div>
-        <span class="hint">Drag to look · Click a friendly ship or red sails</span>
+        <div class="orders">
+          <div class="command" role="group" aria-label="Choose your ship">
+            <button type="button" data-friend="0" aria-pressed="true" aria-keyshortcuts="1"><b>1</b> Flagship</button>
+            <button type="button" data-friend="1" aria-pressed="false" aria-keyshortcuts="2"><b>2</b> Teal</button>
+            <button type="button" data-friend="2" aria-pressed="false" aria-keyshortcuts="3"><b>3</b> Ivory</button>
+          </div>
+          <button class="landfall" type="button" hidden>Sail to island</button>
+        </div>
+        <span class="hint" role="status">Drag to look · Click red sails to fire</span>
       </div>
       <div class="wrap">
         <div class="hero-copy">

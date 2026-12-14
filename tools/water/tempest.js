@@ -10,6 +10,7 @@ import { tempestPost } from './tempest-post.js';
 import { tempestSea } from './tempest-sea.js';
 import { noiseTexture, tempestSky } from './tempest-sky.js';
 import { halfBeam } from './whitewater.js';
+import { harbourView } from './island.js';
 import { tempestSpray } from './tempest-spray.js';
 import { hasFauna } from './fauna.js';
 import { distantBreach } from './tempest-wildlife.js';
@@ -177,7 +178,7 @@ export function createTempest(canvas, renderer, storm, battle, cells) {
   }
 
   return {
-    resize,
+    resize,camera,height:sea.height,
     suspend() {
       post.release();
       primed = framed = false;
@@ -227,6 +228,8 @@ export function createTempest(canvas, renderer, storm, battle, cells) {
       eye = max(eye, need - .4);
       camera.position.set(cx, eye, cz);
       camera.lookAt(0, look, 0);
+      harbourView(camera,f,boat);
+      spray.mesh.visible=f.cove.calm<.72;
       const weather = sky.update(t, camera, {gap: 13 - 6 * fury});
       shake = max(shake * exp(-dt * 4.5), weather.thunder * .9);
       if (shake > .002) {
@@ -260,7 +263,7 @@ export function createTempest(canvas, renderer, storm, battle, cells) {
       spray.flush();
       const turn = dt > 0 ? (yaw - lastYaw) / dt * 3 : 0;
       lastYaw = yaw;
-      sea.update(t, camera, aspect, {yaw, turn, hulls:f.hulls, offset:f.offset, bow: min(1.5, .35 + max(0, immersion) * .5 + slamPulse)});
+      sea.update(t, camera, aspect, {yaw, turn, cove:f.cove, hulls:f.hulls, offset:f.offset, bow: min(1.5, .35 + max(0, immersion) * .5 + slamPulse)});
       sky.dome.position.copy(camera.position);
 
       // Light follows the sky: fog and fill come from the painted horizon.

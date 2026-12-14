@@ -3,7 +3,7 @@ from pathlib import Path
 import bpy
 
 source = Path(bpy.data.filepath).resolve()
-if source.parent != (Path.cwd() / 'tools/Artwork').resolve() or source.stem not in {'Wildlife','Reef','Flagship','Pelagic','Wreck'}:
+if source.parent != (Path.cwd() / 'tools/Artwork').resolve() or source.stem not in {'Wildlife','Reef','Flagship','Pelagic','Wreck','Island'}:
     raise RuntimeError("Open a Fleet Blender source file to export it")
 ship = source.stem == 'Flagship'
 out = Path.cwd() / 'docs' / (source.stem.lower() + '.glb')

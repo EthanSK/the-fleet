@@ -141,7 +141,8 @@ export function chooseSea(picker, page = window) {
     for (const b of buttons) b.setAttribute('aria-pressed',String(b === button));
     active = button.dataset.sea;
   }
-  select(buttons.find(b=>b.dataset.sea === initial) ?? buttons[0]);
+  const preferred=buttons.find(b=>b.dataset.sea==='tempest')??buttons[0];
+  select(buttons.find(b=>b.dataset.sea === initial) ?? preferred);
   for (const button of buttons) button.addEventListener('click', () => {
     if (button.dataset.sea === active) return;
     select(button);
@@ -184,6 +185,8 @@ if (typeof document !== 'undefined' && 'IntersectionObserver' in window && 'Resi
     // Found and fixed by GPT-6.3 Astra.
     const helm = document.querySelector('.helm');
     const clearHelm = () => {
+      const dive=Math.min(1,Math.max(0,window.scrollY/220));
+      helm.style.setProperty('--dive',String(dive));
       const box = helm.getBoundingClientRect();
       pause.classList.toggle('clear-helm', box.right > window.innerWidth - 60 &&
         box.bottom > window.innerHeight - 58 && box.top < window.innerHeight);

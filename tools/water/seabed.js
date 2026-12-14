@@ -1,6 +1,7 @@
 // aquarium.js calls this to stage the deeper encounters at the reef and the wreck as their models arrive. — GPT-6.3 Astra
 import { Group, Mesh, PlaneGeometry, PointLight, ShaderMaterial } from 'three';
 import { animated } from './garden.js';
+import { cruise } from './swimming.js';
 import { paint } from './lens.js';
 
 // Low ripples in the silt extend to the dim blue floor. The far side
@@ -90,19 +91,23 @@ export function seabed(scene,assets,ocean,wet){
     pelagic.push(octopus);
   });
   const {sin,cos,min,max,atan2}=Math;
-  function drift(animal,size,p,y,span,z,t,bank){
+  function drift(animal,size,p,anchor,lift,span,z,t,bank,frame){
     if(!animal)return;
     const b=animal.body;
-    b.visible=Math.abs(y)<16;
-    if(!b.visible)return;
+    b.visible=Math.abs(anchor)<16;
     const r=.38*span*(1-z/28);
     b.scale.setScalar(min(size,span*.44));
-    b.position.set(r*sin(p),y+1.27*sin(p*2.1),z+4.17*cos(p));
-    b.rotation.set(bank+.26*cos(p*2.7),atan2(-4.17*sin(p),-r*cos(p)),
-      -.23*cos(p*2.1)-.091*sin(t*2.2),'YXZ');
-    animal.pose(t);
+    const pace=size>5?4.35:size>3?2.73:3.17;
+    const speed=cruise(animal,frame,anchor,r*sin(p),lift+1.27*sin(p*2.1),z+4.17*cos(p),
+      atan2(-4.17*sin(p),-r*cos(p)),bank+.26*cos(p*2.7),p*3.1,pace);
+    if(b.visible){
+      const stroke=.54+.62*speed/pace+.19*cos(2.3*p);
+      animal.phase=(animal.phase??t)+(frame.dt??0)*stroke;
+      animal.pose(animal.phase);
+    }
   }
-  return function advance(t,{span,midway,last,ice,energy,cursor}){
+  return function advance(t,frame){
+    const {span,midway,last,ice,cursor,dt=0}=frame;
     const floor=(.5-last)*23.78;
     // Scaling the ship to fit a tall window exposed the bottom of the
     // sand and let the octopus swim under it. Keep the floor below the
@@ -110,30 +115,40 @@ export function seabed(scene,assets,ocean,wet){
     // Found and fixed by GPT-6.3 Astra.
     const scale=min(30.1,span*.81);
     const ground=floor-max(5.5,scale*.22);
+    frame.ground=wreck?ground:-Infinity;
     // The manta banks under the light, out of phase with each of its
     // wing strokes. The small turtle swims round the half-buried deck.
-    drift(manta,13.3,t*.158+.31*sin(t*.19)+1.46,(.846-midway)*18+1.61*sin(.27*t),span,-4.8,t*.86,.59);
-    drift(turtle,3.9,.22*t+3.3,(.32-midway)*18+1.85*sin(.36*t),span,5.85,t*1.26,.3);
-    drift(hatchling,2.37,t*.257+sin(.33*t)*.24+2.73,floor+2.61,span*.85,10.18,t*1.83+.7,.28);
+    drift(manta,13.3,t*.158+.31*sin(t*.19)+1.46,(.846-midway)*18,1.61*sin(.27*t),span,-4.8,t*.86,.59,frame);
+    drift(turtle,3.9,.22*t+3.3,(.32-midway)*18,1.85*sin(.36*t),span,5.85,t*1.26,.3,frame);
+    drift(hatchling,2.37,t*.257+sin(.33*t)*.24+2.73,floor+2.61,0,span*.85,10.18,t*1.83+.7,.28,frame);
     if(octopus){
       // Come out of the broken hold, climb and pulse the mantle, then
-      // edge away from the passing hatchling and the visitor's hand.
+      // keep clear of the hatchling while investigating the pointer.
       const b=octopus.body;
       b.visible=Math.abs(floor)<17;
       if(b.visible){
         const wake=.5-.5*cos(.32*t+.63);
         const glide=.5-.5*cos(t*.557);
         const size=min(span*.19,5.62);
-        const x=min(span*.23,9.34)*sin(.257*t-1.19);
+        const patrol=min(span*.23,9.34)*sin(.257*t-1.19);
         const y=floor-3.36+.91*sin(t*.42)+2.71*wake;
         const z=7.92+1.54*glide+.63*sin(t*.392);
-        const dx=x-(1-z/28)*cursor[0],dy=y-(1-z/28)*cursor[1];
-        const shy=energy*Math.exp(-.042*(dx*dx+dy*dy));
-        const fold=Math.exp(-.06*(x-hatchling.body.position.x)**2);
-        b.position.set(x+.49*dx*shy,max(ground+.26*size,y-.44*fold+.26*dy*shy),z-.93*shy);
+        const bearing=cursor?(1-z/28)*cursor[0]:patrol;
+        const destination=cursor?.82*bearing+.23*patrol:patrol;
+        octopus.x??=patrol;
+        const reach=1.38+.78*glide;
+        const velocity=reach*Math.tanh((destination-octopus.x)*.7);
+        const ease=1-Math.exp(-dt*3.2);
+        octopus.vx=(octopus.vx??0)+(velocity-(octopus.vx??0))*ease;
+        octopus.x+=dt*octopus.vx;
+        const dy=cursor?(1-z/28)*cursor[1]-y:0;
+        const near=Math.exp(-.033*((bearing-octopus.x)**2+dy*dy));
+        octopus.y=(octopus.y??0)+(dy*near-(octopus.y??0))*ease;
+        const fold=Math.exp(-.06*(octopus.x-hatchling.body.position.x)**2);
+        b.position.set(octopus.x,max(ground+.26*size,y-.44*fold+.43*octopus.y),z+.32*octopus.y);
         b.scale.setScalar(size);
         b.rotation.set(-.162+.14*sin(t*.517),.44*cos(t*.257-1.19)+.17*sin(t*.58),
-          .18*sin(.617*t)-.17*shy,'YXZ');
+          .18*sin(.617*t)-.12*octopus.vx,'YXZ');
         octopus.pose(t*.668+.094*sin(t*.86));
       }
     }

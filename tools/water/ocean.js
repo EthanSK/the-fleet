@@ -16,9 +16,10 @@ import { atmosphere } from './atmosphere.js';
 import { flagship, installFlagship } from './flagship.js';
 import { breakers } from './breakers.js';
 import { helm, connectHelm } from './helm.js';
+import { harbourView } from './island.js';
 import { rivals } from './rivals.js';
 import { detail, pixelRatio } from './quality.js';
-import { chase, trim, framing, viewHeight } from './swell.js';
+import { chase, trim, framing, viewHeight, surface } from './swell.js';
 
 const loader=new GLTFLoader();
 let marine;
@@ -75,7 +76,11 @@ export function createOcean(canvas,context,storm,selection,refresh) {
   const air=atmosphere(),edge=cutaway();
   const engine=helm(),levels=new Map();
   let lod,sceneName,tempest;
-  const battle=rivals(hero,poster,engine,cells);
+  const island=canvas.dataset.island&&loader.loadAsync(canvas.dataset.island).catch(error=>{
+    console.warn('Could not load the island',error);
+    return null;
+  });
+  const battle=rivals(hero,poster,engine,cells,island);
   const picker=document.querySelector('.seas');
   let polar=false,needsSize=true;
   const worlds=new Map();
@@ -153,10 +158,10 @@ export function createOcean(canvas,context,storm,selection,refresh) {
       if(!w||!h)return;
       f.tier=lod.tier;
       battle.prepare(f);
-      edge.advance(time,w,h,f.battle);
       if(sceneName==='tempest'){
         tempest.draw(time,f);
-        film.waterline(edge.mesh,camera);
+        edge.advance(time,w,h,f,tempest.camera,tempest.height);
+        film.waterline(edge.mesh,tempest.camera);
         return;
       }
       sun.castShadow=f.tier<2;
@@ -186,6 +191,8 @@ export function createOcean(canvas,context,storm,selection,refresh) {
       camera.setViewOffset(w,h,-f.offset*w,0,w,h);
       camera.updateMatrixWorld();
       f.horizon=.5+(eye.eye-eye.centre)/worldHeight;
+      harbourView(camera,f,boat);
+      camera.updateMatrixWorld();
 
       // Keep the time of day in High Seas when comparing it with
       // Northern Lights, even while paused. Found and fixed by GPT-6.3 Astra.
@@ -202,10 +209,13 @@ export function createOcean(canvas,context,storm,selection,refresh) {
       if(f.muzzle)flash.position.set(f.muzzle.x,f.muzzle.y+1.5,f.muzzle.z);
       sea.light?.(time,f,{sun,sky,fill,flash,scene,camera,boat});
       air.advance(time,boat,f);
-      wash.advance(time,boat,f,sea.height);
+      for(const m of wash.meshes)m.visible=f.cove.calm<.5;
+      air.mesh.visible=f.cove.calm<.72;
+      if(f.cove.calm<.5)wash.advance(time,boat,f,sea.height);
       battle.advance(time,f,camera,boat,air.add);
       air.flush(pixels*f.distance/worldHeight);
       sea.advance(time,f);
+      edge.advance(time,w,h,f,camera,surface);
       film.draw(scene,camera,edge.mesh);
     }
   };

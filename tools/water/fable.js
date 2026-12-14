@@ -18,7 +18,7 @@ export function fable(_storm, foam) {
   const uniforms = Object.assign(air.uniforms, {
     cells: {value: foam},
     trains: {value: trains.map(w => new Vector4(...w))},
-    cameraPlane: {value: new Vector4(1, 0, 1, 46)}, frame: {value: new Vector4()},
+    shore: {value: new Vector4(-10000,-10000,0,0)}, cameraPlane: {value: new Vector4(1, 0, 1, 46)}, frame: {value: new Vector4()},
     squad: {value: Array.from({length: 7}, () => new Vector4())},
     spouts: {value: Array.from({length: 4}, () => new Vector4())},
     burn: {value: new Vector4()}, flare: {value: new Vector4()},
@@ -94,6 +94,7 @@ export function fable(_storm, foam) {
         if (b) p.set(b.position.x, b.position.z, b.scale.x, b.rotation.y);
         else p.z = 0;
       }
+      if(f.cove)uniforms.shore.value.set(f.cove.x,f.cove.z,0,0);
       uniforms.gust.value = f.gust ?? 0;
       uniforms.impact.value = impact ?? .3;
       uniforms.burn.value.set(fireX ?? 0, fireLight ?? 0, 0, 0);

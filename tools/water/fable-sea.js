@@ -10,7 +10,7 @@ const count = trains.length;
 // Only waves finer than the mesh can carry are let go with distance, and
 // they return as light in the fragment stage. — Claude Fable 5.2
 const vertexShader = `
-  uniform vec4 trains[${count}], cameraPlane, frame;
+  uniform vec4 trains[${count}], cameraPlane, frame, shore;
   uniform float time, span;
   varying vec3 world;
   varying vec2 src;
@@ -19,7 +19,7 @@ const vertexShader = `
     vec2 right = cameraPlane.xy;
     vec2 back = vec2(-right.y, right.x);
     float across = ((uv.x - .5) * 1.52 - frame.x) * cameraPlane.z * depth;
-    vec2 p = right * across + back * (cameraPlane.w - depth);
+    vec2 p = cameraPosition.xz + right * across - back * depth;
     // Metres between rows of the mesh at this range. A train is carried
     // while it spans at least five rows and is gone below two and a half.
     float rows = (22. * depth + 1000.) * (22. * depth + 1000.) / span;
@@ -35,7 +35,9 @@ const vertexShader = `
       y += amp * (s + .21 * (2. * s * s - 1.));
       push += (i < 4 ? .34 : .21) * amp * c * w.xy / k;
     }
-    world = vec3(p.x, y, p.y);
+    float shelter=mix(.045,1.,smoothstep(30.,62.,distance(p,shore.xy)));
+    world = vec3(p.x, y*shelter, p.y);
+    push*=shelter;
     world.xz += push * smoothstep(1.09, 2.42, length(p * vec2(.087, .19)));
     src = p;
     gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.);

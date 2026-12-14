@@ -4,6 +4,7 @@ import { firelight } from './fire.js';
 import { flashRing, streak } from './light.js';
 import { encounter } from './encounter.js';
 import { flagship } from './flagship.js';
+import { harbour } from './island.js';
 import { squadron } from './squadron.js';
 import { wildlife } from './wildlife.js';
 import { lineOfSight, marker } from './sight.js';
@@ -36,19 +37,26 @@ export function approach(target,index,t,{distance,width,offset}){
 
 // Only one game and one set of listeners, even when switching seas mid-shot.
 // The fleet of red sails reuses one rig with breakable sections. — GPT-6.3 Astra
-export function rivals(hero,image,engine,cells) {
+export function rivals(hero,image,engine,cells,island) {
   const deck=hero.querySelector('.deck');
   const tally=deck.querySelector('output'),fire=deck.querySelector('[data-fire]');
   const toggle=deck.querySelector('[data-voyage]'),bearings=deck.querySelectorAll('[data-view]');
   const allies=squadron(image,deck);
   const game=encounter(),group=new Group(),hits=[];
+  const port=harbour(deck,island,game.look),world=new Group();
+  world.add(group,port.group);
   const life=wildlife(cells);
   const enemies=game.tick(0).targets.map(()=>flagship(image,true));
   const ships=enemies.map(r=>r.ship);
   const debris=new InstancedMesh(new BoxGeometry(1,1,1),new MeshStandardMaterial({color:0x994c1f}),420);
   debris.frustumCulled=false;
   group.add(...ships,debris,allies.group,life.group);
-  const trails=Array.from({length:2},()=>streak(group));
+  // No click cooldown. A burst can contain more shots than a render frame.
+  // Keep a trail per live shot, reusing the meshes after impact. — GPT-6.3 Astra
+  const trails=[],splashes=[];
+  function trail(i){
+    return trails[i]??=streak(group);
+  }
   const flares=ships.map(()=>flashRing(group));
   const plumes=firelight(group,ships.length);
   let muzzle;
@@ -69,10 +77,19 @@ export function rivals(hero,image,engine,cells) {
   function leave(){if(pinned){atSea(false,false);}}
   function shoot(target){
     const origin=allies.origin();
-    if(origin&&!paused&&game.fire(target,origin)){
-      recoil=1;
-      muzzle=origin;
+    if(!origin||paused||port.busy)return;
+    if(!game.fire(target,origin)){
+      // Extra clicks still kick up water at the wreck, without scoring
+      // twice or hitting the replacement ship. — GPT-6.3 Astra
+      const {targets,view}=game.tick(0);
+      const last=target??targets.find(t=>t.side===view);
+      const at=ships[targets.indexOf(last)]?.position;
+      if(!at)return;
+      const a=2.4*splashes.length;
+      splashes.push({origin,x:at.x+6*Math.cos(a),z:at.z+5*Math.sin(a),age:-.28});
     }
+    recoil=1;
+    muzzle=origin;
   }
   // The compact landscape view can cover the site. Keep the page
   // reachable by keyboard, including while animation is paused.
@@ -84,13 +101,14 @@ export function rivals(hero,image,engine,cells) {
   for(const b of bearings)b.addEventListener('click',()=>game.look(+b.dataset.view));
   fire.addEventListener('click',()=>shoot());
   const ray=new Raycaster();
-  let lens,focused;
+  let lens,focused,pressed;
   function pick(e,precise=false){
-    if(!e||paused||e.target.closest('button,a,.helm'))return;
+    if(!e||paused||port.busy||e.target.closest('button,a,.helm,.command'))return;
     const r=deck.getBoundingClientRect();
     const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
     const under=hits.filter(h=>!h.obscured&&Math.abs(h.x-x)<h.w&&Math.abs(h.y-y)<h.h);
-    if(!precise||!under.length)return under[0];
+    if(!lens)return;
+    if(!precise&&under.length===1)return under[0];
     ray.setFromCamera({x:2*x-1,y:1-2*y},lens);
     // Where the silhouettes overlap, prefer the first real surface along
     // the ray rather than a nearer but empty stretch of sky between masts.
@@ -103,18 +121,29 @@ export function rivals(hero,image,engine,cells) {
       });
       if(result&&result.distance<nearest){nearest=result.distance;winner=h;}
     }
-    return winner??under.find(h=>Math.abs(h.x-x)<.62*h.w&&Math.abs(h.y-y)<.69*h.h);
+    if(winner)return winner;
+    if(port.hit(ray))return {island:true};
+    return under.find(h=>Math.abs(h.x-x)<.62*h.w&&Math.abs(h.y-y)<.69*h.h);
   }
   deck.addEventListener('pointermove',e=>{pointer=e;},{passive:true});
   deck.addEventListener('pointerleave',()=>{pointer=undefined;});
+  // Resolve the moving hull on press, before the wave carries it
+  // away. A camera drag never confirms a selection. — GPT-6.3 Astra
+  deck.addEventListener('pointerdown',e=>{
+    pressed=e.button===0&&e.isPrimary!==false?pick(e,true):undefined;
+  });
+  deck.addEventListener('pointercancel',()=>{pressed=undefined;});
   deck.addEventListener('click',event=>{
-    if(engine.dragged||event.target.closest('button,a,.helm')||!window.getSelection()?.isCollapsed)return;
-    const target=pick(event,true);
-    if(target?.target)shoot(target.target);
+    const target=pressed;
+    pressed=undefined;
+    if(engine.dragged||paused||port.busy||event.target.closest('button,a,.helm,.command'))return;
+    if(target?.target&&target.generation!==target.target.generation)return;
+    if(target?.island)port.toggle();
+    else if(target?.target)shoot(target.target);
     else if(target)allies.select(target.friend);
   });
   document.addEventListener('keydown',e=>{
-    if(e.code==='Escape'){leave();return;}
+    if(e.code==='Escape'){if(port.busy)port.leave();else leave();return;}
     if(paused||e.altKey||e.ctrlKey||e.metaKey||e.repeat||e.shiftKey||!deck.contains(e.target))return;
     if(e.code==='KeyF')shoot();
     if(e.code==='KeyA')game.look(-1);
@@ -122,8 +151,8 @@ export function rivals(hero,image,engine,cells) {
     if(e.code==='KeyW')game.look(0);
   });
   function prepare(state){
-    const s=game.tick(state.dt);
-    if(fire.getAttribute('aria-disabled')!==String(!s.loaded))fire.setAttribute('aria-disabled',String(!s.loaded));
+    port.step(state);
+    const s=game.tick(state.dt,port.busy);
     if(tally.value!==String(s.score))tally.value=String(s.score);
     for(const b of bearings){
       const pressed=String(+b.dataset.view===s.view);
@@ -161,6 +190,7 @@ export function rivals(hero,image,engine,cells) {
         node.setAttribute('aria-label',hit.target?
           'Fire at red sails '+(hit.index+1):
           'Select '+['flagship','teal escort','ivory escort'][hit.friend]);
+        if(!hit.target)node.textContent=String(hit.friend+1);
         node.addEventListener('click',e=>{
           if((e.detail&&engine.dragged)||paused)return;
           if(hit.target)shoot(hit.target);
@@ -190,6 +220,16 @@ export function rivals(hero,image,engine,cells) {
   function advance(t,state,camera,ship,add,sample=trim,water=surface){
     const {distance,width,game:s}=state;
     lens=camera;
+    port.advance(t,state);
+    group.visible=!port.busy;
+    if(port.busy){
+      if(hits.length){
+        allies.hover();
+        deck.classList.remove('target','choosing');
+      }
+      hits.length=0;state.hulls=[];state.fireLight=state.fireX=0;
+      return;
+    }
     for(const trail of trails)trail.hide();
     let flying=0;
     for(const flare of flares)flare.hide();
@@ -214,8 +254,8 @@ export function rivals(hero,image,engine,cells) {
       screen.set(x,y+5*scale,z).project(camera);
       const cx=screen.x*.5+.5;
       const size=scale/width/(1+far/distance);
-      if(phase==='approach'&&screen.z<1&&screen.z>0)
-        hits.push({index,model:b,source:{x,y,z},depth:screen.z,x:cx,y:.5-screen.y*.5,w:13*size,h:10*size*camera.aspect,target});
+      if((phase==='approach'||phase==='flight'||(phase==='burning'&&age<.8))&&screen.z<1&&screen.z>0)
+        hits.push({index,generation:target.generation,model:b,source:{x,y,z},depth:screen.z,x:cx,y:.5-screen.y*.5,w:13*size,h:10*size*camera.aspect,target});
       // Detach actual geometry. The forward mast falls first, then the stern
       // cabin and aft rig. The last strike rolls and sinks the remaining hull.
       for(const section of b.children){
@@ -239,7 +279,7 @@ export function rivals(hero,image,engine,cells) {
         const px=x+rx*axis*scale,pz=z+rz*axis*scale,py=buoy.y+3.5*scale;
         if(d<0){
           const u=Math.max(0,1+d/.28),start=event.origin;
-          trails[flying++]?.draw(start,{x:px,y:py,z:pz},u,.51,25,1.22);
+          trail(flying++).draw(start,{x:px,y:py,z:pz},u,.51,25,1.22);
           const headX=start.x+(px-start.x)*u,headZ=start.z+(pz-start.z)*u;
           const headY=start.y+(py-start.y)*u+25*u*(1-u);
           add(headX,headY,headZ,2.31,4.24,1,t);
@@ -260,6 +300,18 @@ export function rivals(hero,image,engine,cells) {
         }
       }
     }
+    for(let i=splashes.length-1;i>=0;i--){
+      const shot=splashes[i],{origin,x,z}=shot;
+      const age=shot.age+=state.dt;
+      if(age>.86){splashes.splice(i,1);continue;}
+      const y=water(x,z,t,6);
+      if(age<0)trail(flying++).draw(origin,{x,y,z},1+age/.28,.51,27+i%5,1.22);
+      else for(let j=0;j<36;j++){
+        const a=j*2.4,r=age*(3+j%6);
+        add(x+r*Math.cos(a),y+age*(12+j%9-20*age),z+r*Math.sin(a),
+          .42+age,0,Math.max(0,.91-age),a);
+      }
+    }
     debris.instanceMatrix.needsUpdate=true;
     allies.advance(t,state,camera,ship,sample,add,hits);
     hits.sort((a,b)=>a.depth-b.depth);
@@ -269,12 +321,15 @@ export function rivals(hero,image,engine,cells) {
     if(cursor!==focused){
       focused?.classList.remove('aimed');cursor?.classList.add('aimed');focused=cursor;
     }
-    const hovered=Boolean(h);
+    const hovered=Boolean(h?.target);
+    deck.classList.toggle('choosing',h?.friend!==undefined||!!h?.island);
+    allies.hover(h?.friend);
     if(deck.classList.contains('target')!==hovered)deck.classList.toggle('target',hovered);
   }
-  return {group,prepare,advance,turn:game.turn,leave,pause(value){
+  return {group:world,prepare,advance,turn:game.turn,leave,pause(value){
     if(paused===value)return;
     paused=value;
+    port.pause(value);
     allies.pause(value);
     if(pinned)voyageLabel();
   }};

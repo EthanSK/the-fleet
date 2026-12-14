@@ -2,7 +2,7 @@
 import {
   HalfFloatType, NoBlending, ShaderMaterial, Vector2, WebGLRenderTarget
 } from 'three';
-import { meniscus, waterglass } from './cutaway.js';
+import { contact, meniscus, waterglass } from './cutaway.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
@@ -23,7 +23,7 @@ export function lens(renderer,underwater=false){
   let target,bloom;
   const screen=new Vector2(),source={value:null};
   const quad=new FullScreenQuad(new ShaderMaterial({
-    uniforms:{source,glass:{value:waterglass},viewport:{value:1}},
+    uniforms:{source,contact:{value:contact},glass:{value:waterglass},viewport:{value:1}},
     depthTest:false,depthWrite:false,blending:NoBlending,
     vertexShader:`
       varying vec2 at;
@@ -36,17 +36,22 @@ export function lens(renderer,underwater=false){
       void main(){
         vec2 uv=at;
         ${underwater?`
-        if(glass.z>1. && glass.w>-.13 && glass.w<1.){
-          float x=at.x*glass.y;
-          float d=(at.y-glass.w)*viewport/glass.z-profile(x);
-          if(d<.13 && d>-.9){
-            float lift=smoothstep(-.81,.17,d);
-            float slope=profile(x+.004)-profile(x-.004);
-            vec2 bending=vec2(slope*.24,(-d+.12)*.122);
-            uv+=lift*(bending+.005*cos(93.*at.yx+glass.x));
+        float immersion=0.,reflection=0.;
+        if(glass.z>1. && glass.w>-.34 && glass.w<1.){
+          float depth=profile(at.x)*glass.z-(at.y-glass.w)*viewport;
+          if(depth> -6. && depth<240.){
+            immersion=exp(-max(0.,depth)/78.)*(1.-smoothstep(145.,240.,depth));
+            float slope=profile(at.x+.003)-profile(at.x-.003);
+            vec2 ripple=vec2(sin(at.x*56.+glass.x*1.7+depth*.04),cos(at.x*89.-glass.x+depth*.06));
+            uv+=immersion*vec2(.16*slope+.003*ripple.x,-.022+.005*ripple.y);
+            reflection=exp(-abs(depth)/46.)*(.46+.24*ripple.y);
           }
         }`:''}
         vec3 rgb=texture2D(source,uv).rgb;
+        ${underwater?`
+        rgb*=mix(vec3(1.),vec3(.39,.53,.56),immersion);
+        rgb+=vec3(.038,.092,.098)*reflection;
+        `:''}
         // Soften the brightest reflections without greying the blacks.
         vec3 high=max(rgb-.61,0.);
         rgb=min(rgb,vec3(.61))+high/(1.+2.25*high);

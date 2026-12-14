@@ -28,6 +28,7 @@ const GRIDS = [[300, 380], [210, 270], [150, 190]];
 const vertexShader = `
 uniform vec4 wA[12];
 uniform vec4 wB[12];
+uniform vec2 shore;
 uniform vec2 gridFwd;
 uniform float gridSpread;
 uniform vec2 leanDir;
@@ -53,6 +54,7 @@ void main() {
   }
   float c = smoothstep(1.5, 7.5, p.y);
   p.xz += leanDir * lean * c * c;
+  p=mix(vec3(x0.x,0.,x0.y),p,mix(.045,1.,smoothstep(30.,62.,distance(x0,shore))));
   vWorld = p;
   vX0 = x0;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
@@ -247,6 +249,7 @@ export function tempestSea(shared) {
   });
   const leanX = cos(.04), leanZ = sin(.04);
   const uniforms = {
+    shore: {value: new Vector2(-10000,-10000)},
     wA: {value: waves.map(() => new Vector4())}, wB: {value: waves.map(() => new Vector4())},
     rA: {value: ripples.map(() => new Vector4())}, rS: {value: ripples.map(r => r.slope)},
     seaShift: {value: new Vector2()}, leanDir: {value: new Vector2(leanX, leanZ)}, lean: {value: LEAN},
@@ -347,6 +350,7 @@ export function tempestSea(shared) {
     },
     update(t, camera, aspect, pose) {
       phasesAt(t);
+      if(pose.cove)uniforms.shore.value.set(pose.cove.x,pose.cove.z);
       uniforms.seaTime.value = t;
       waves.forEach((w, i) => {
         uniforms.wA.value[i].set(w.dx, w.dz, w.k, w.A);

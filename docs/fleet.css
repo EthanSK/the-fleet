@@ -97,7 +97,13 @@ em { color: var(--gold); }
   background: radial-gradient(ellipse 80% 45% at 54% 0, #1c7881, transparent),
     linear-gradient(#05454e, #052b38 25%, #041827 62%, #010e19);
 }
-.submerged { position: absolute; inset: calc(var(--swell) - 78px) 0 0; }
+.submerged { position:absolute; inset:0; }
+@media(min-width:761px) {
+  body.exploring:not(.at-sea) .deep { margin-top:-222px; }
+  .hero.sailing:not(.at-sea *) .deck:not(.ashore) .helm:not([hidden]) {
+    bottom:max(48px,8%,calc(min(29%,205px) * var(--dive,0)));
+  }
+}
 .deep > div { position: absolute; inset: 0; }
 .deep canvas { opacity:0; position: sticky; display: block; top: 0; width: 100%; height: 100vh; height: 100lvh; }
 .chart { grid-area: 2/1; padding-top: clamp(260px, 48svh, 580px); }
@@ -245,7 +251,6 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #021217; borde
 .helm button[data-fire] { background: linear-gradient(#ffd385,#eaa149); color: #271403; margin-left: 6px; }
 .helm button[data-fire]:hover { background: #ffd995; }
 .hero.sailing .helm button:focus-visible { outline-offset: 1px; }
-.helm button[data-fire][aria-disabled=true] { background: #9b7050; color: #fff1db; cursor: default; }
 .helm button:active { transform: scale(.94); }
 .helm output { min-width: 38px; padding-inline: 9px; color: var(--gold); font: bold 1.1rem var(--serif); }
 .helm button[data-voyage] { box-shadow: inset 0 0 0 1px #a87f43; color: var(--gold); }
@@ -289,7 +294,8 @@ header .wrap { width: min(93%, 1660px); }
 .hero.sailing:not(.at-sea *) .deck::before { mask-image:linear-gradient(black 69%,transparent); }
 
 .hero.sailing .deck .helm { left:var(--centre); z-index:13; }
-.hero.sailing .deck { cursor:grab; }
+.hero.sailing .deck { cursor:grab; user-select:none; -webkit-user-select:none; }
+.hero.sailing .deck.choosing { cursor:pointer; }
 .hero.sailing .deck:active { cursor:grabbing; }
 .hero.sailing { background:transparent; }
 .hero-copy { padding: clamp(58px,14vh,145px) 0 clamp(66px,9vh,104px); }
@@ -332,9 +338,66 @@ body.at-sea { --bank:clamp(348px,33vw,635px); --top:85px; }
   clip-path:polygon(0 10%,50% 40%,100% 10%,50% 95%);
 }
 .deck .ship-hit { filter:drop-shadow(0 2px 2px #160904) drop-shadow(0 0 2px #000b); }
-.deck .ship-hit.friendly::after { background:#85fcff; width:14px; height:14px; }
-.deck .ship-hit[aria-pressed=true]::after { background:#ffd073; width:17px; height:16px; }
-.deck .ship-hit:is(:hover,:focus-visible,.aimed)::after { width:20px; height:19px; }
+.command, .landfall { display:none; }
+.sailing .command, .sailing .landfall:not([hidden]) {
+  display:flex; align-items:center; border-radius:40px;
+  font:600 13px/1.2 system-ui; background:#031920ec; border:1px solid #a99870;
+  box-shadow:0 3px 15px #00152555; padding:4px; color:var(--cream);
+}
+.sailing .orders { position:absolute; top:14px; right:18px; z-index:12; display:flex; gap:10px; flex-direction:row-reverse; }
+.sailing .command { gap:2px; }
+.sailing .hint { top:64px; right:18px; }
+.command button {
+  display:flex; align-items:center; border:none; padding:6px 10px 6px 6px;
+  border-radius:26px; background:transparent; color:inherit; gap:6px;
+}
+.command b, .deck .friendly::before {
+  display:grid; place-items:center; border-radius:50%;
+  background:#082c36; color:#91ede2; border:1px solid currentColor;
+  height:21px; width:21px; font:700 12px/1 system-ui;
+}
+.command [data-friend="2"] b { color:#fff3d5; }
+.command button:is(:hover,.aimed) { background:#26505a; }
+.command button[aria-pressed=true] { color:#251801; background:linear-gradient(#ffe9ae,#e2a345); }
+.command button[aria-pressed=true] b { color:#ffe3a6; border-color:transparent; }
+.deck .friendly { font:bold 14px/1 system-ui; color:#91ede2; }
+.deck .friendly[aria-pressed=true] { color:#191200; }
+.deck .friendly::before {
+  position:absolute; content:""; width:24px; height:24px; inset:0; margin:auto; z-index:-1;
+}
+.deck .friendly[aria-pressed=true]::before { width:27px; height:27px; background:#ffda7a; box-shadow:0 0 0 1px #fff1b7; color:#543713; }
+.deck .ship-hit.friendly::after { position:absolute; inset:auto 0 0; height:8px; width:10px; background:#91ede2; }
+.deck .ship-hit.friendly[aria-pressed=true]::after { background:#ffda7a; }
+.sailing .deck .landfall:not([hidden]) {
+  padding:8px 14px;
+  gap:8px; color:#ffe09f; white-space:nowrap; border-color:#f7cd76;
+}
+.landfall::before { content:""; width:9px; height:9px; background:currentColor; transform:rotate(45deg); box-shadow:0 0 9px #ffd670; }
+.sailing .deck .landfall:not([hidden]):hover { background:#55300b; }
+.sailing .deck.ashore .orders { left:var(--centre); top:auto; bottom:9%; right:auto; transform:translateX(-50%); }
+.hero.sailing :is(.ashore,.ashore.choosing) { cursor:default; }
+.hero.sailing .ashore :is(.command,.ship-hit), .ashore .helm > :not([data-voyage]),
+.paused .hero.sailing .deck :is(.command,.landfall:not([hidden])) { display:none; }
+.hero.sailing .deck.ashore .helm:not([hidden]) { left:auto; right:12px; bottom:8%; transform:none; }
+@media(max-width:760px),(max-height:480px) {
+  .hero.sailing .deck.ashore .helm:not([hidden]) { bottom:12px; }
+}
+.sailing .ashore .hint { top:16px; }
+@media(max-width:760px),(max-height:480px) {
+  .sailing .orders { top:6px; right:8px; gap:5px; }
+  .sailing .command { padding:2px; }
+  .command button { font-size:11px; padding:3px 6px; gap:4px; }
+  .sailing .deck:not(.ashore) .hint { top:44px; font-size:11px; }
+  .sailing .deck .landfall:not([hidden]) { padding:6px 9px; font-size:11px; }
+  .sailing .deck.ashore .orders { bottom:18px; }
+}
+@media(max-width:350px) {
+  .sailing .orders { right:4px; gap:3px; }
+  .sailing .deck .landfall:not([hidden]) { padding:5px; }
+  .landfall::before { display:none; }
+  .command button { padding-inline:3px; }
+}
+.deck .ship-hit:not(.friendly):is(:hover,:focus-visible,.aimed)::after { width:20px; height:19px; }
 .deck .ship-hit:is(:hover,:focus-visible,.aimed) {
   outline:2px solid #ffae67a1; background:radial-gradient(transparent 55%,#ef502334);
 }
@@ -544,6 +607,7 @@ footer .brand { font-size: 1.22rem; }
   .hero h1 { font-size:clamp(41px,10.8vw,70px); }
   .hero-copy > p:not(.requirements), .hero .requirements { max-width:100%; }
   .deck [data-water] { height:100%; }
+  .hero.sailing:not(.at-sea *) .deck:not(.ashore) .helm:not([hidden]) { bottom:max(28px,calc(81px * var(--dive,0))); }
   body:not(.at-sea) .deck [data-water] { mask-image:linear-gradient(transparent,black 11%); }
   .deck::before { content:none; }
   .sailing .hint { top:18px; right:10px; font-size:11px; }

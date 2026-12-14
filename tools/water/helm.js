@@ -17,7 +17,7 @@ export function connectHelm(deck,engine,rotate) {
   let drag;
   function stop(){drag=undefined;}
   deck.addEventListener('pointerdown',e=>{
-    if(e.button!==0||e.isPrimary===false||e.target.closest?.('button:not(.ship-hit),a,.helm,.voyage'))return;
+    if(e.button!==0||e.isPrimary===false||e.target.closest?.('button:not(.ship-hit),a,.helm,.voyage,.command'))return;
     engine.dragged=false;
     drag={id:e.pointerId,x:e.clientX,y:e.clientY,width:deck.getBoundingClientRect().width};
   },{passive:true});
@@ -28,7 +28,7 @@ export function connectHelm(deck,engine,rotate) {
     engine.dragged=true;
     deck.setPointerCapture?.(e.pointerId);
     rotate(delta/Math.min(500,drag.width*.32));
-    drag.x=e.clientX;
+    drag.x=e.clientX;drag.y=e.clientY;
   },{passive:true});
   for(const name of ['pointerup','pointercancel','lostpointercapture','pointerleave']){
     deck.addEventListener(name,e=>{

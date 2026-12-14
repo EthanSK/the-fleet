@@ -15,7 +15,11 @@ import { animal, installFauna } from './fauna.js';
 import { animated } from './garden.js';
 import { lineOfSight, masked, marker } from './sight.js';
 import { firelight } from './fire.js';
-import { defence, ripples } from './squadron.js';
+import { shoreline } from './cutaway.js';
+import { tempestSea } from './tempest-sea.js';
+import { driftJelly } from './swimming.js';
+import { crossing, harbour } from './island.js';
+import { defence, shieldPatch, sparks, intercept } from './squadron.js';
 import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { installGarden,fromReef } from './garden.js';
@@ -45,6 +49,10 @@ test('Choose a sea before the engine arrives and preserve the rest of its link',
   assert.equal(page.location.href,'https://example.com/?sea=sunbreak&other=x#setup');
   assert.equal(chooseSea(picker,page)(),'sunbreak');
   page.location.href='https://example.com/?sea=unknown';
+  assert.equal(chooseSea(picker,page)(),'tempest');
+  page.location.href='https://example.com/';
+  assert.equal(chooseSea(picker,page)(),'tempest');
+  page.location.href+='?sea=high-seas';
   assert.equal(chooseSea(picker,page)(),'high-seas');
 });
 
@@ -242,7 +250,6 @@ test('Ships lose three separate pieces and return after sinking, exactly one poi
   for(let lap=0;lap<12;lap++){
     for(let i=0;i<3;i++){
       assert.ok(game.fire(t));
-      assert.equal(game.fire(t),false);
       assert.equal(t.bursts[i].piece,i);
       game.tick(.17);
     }
@@ -314,23 +321,40 @@ test('Overlapping blasts have distinct space and time, shared resources and a fi
   assert.ok(group.children.every(x=>!x.visible));
 });
 
-test('A block reaches both sides of the ship, even with the contact behind the sails',()=>{
-  const centre=new Vector3(5,7,-11);
-  const heading=new Vector3(1,2,-3);
-  const front=centre.clone().add(heading),back=centre.clone().sub(heading);
-  const burst=ripples(front,centre),reverse=ripples(back,centre);
-  assert.ok(burst.axis.distanceTo(heading.normalize())<1e-6);
-  const travel=burst.arrival[0]+reverse.arrival[0];
-  assert.ok(travel>.5&&travel<1);
-  const sections=new Set();
-  for(const [i,t] of burst.arrival.entries()){
-    assert.ok(Number.isFinite(t)&&t>=0&&t<=travel);
-    assert.ok(Math.abs(t+reverse.arrival[i]-travel)<1e-6);
-    sections.add(Math.floor(5*t/travel));
-  }
-  assert.equal(sections.size,5);
-  const move=new Vector3(0,12,0);
-  assert.deepEqual(ripples(front.add(move),centre.add(move)),burst);
+test('All three clicks before a single frame land, and only sink a rival once',()=>{
+  const game=encounter(),rival=game.tick(12.2).targets[0];
+  for(let i=0;i<3;i++)assert.ok(game.fire(rival,{friend:i}));
+  assert.deepEqual(rival.bursts.map(b=>b.origin.friend),[0,1,2]);
+  assert.equal(game.tick(.29).score,1);
+  assert.equal(game.tick(.3).score,1);
+});
+
+test('The shield and its impact pixels occupy only the arc facing the incoming shot',()=>{
+  const patch=shieldPatch(),points=patch.getAttribute('position');
+  for(let i=0;i<points.count;i++)assert.ok(points.getZ(i)>.75);
+  for(const {normal,arrival} of sparks)assert.ok(normal.z>.75&&arrival>=0&&arrival<.45);
+  const boat={position:new Vector3(3,1,-2),scale:new Vector3(.4,.4,.4)};
+  const from={x:-27,y:3,z:6};
+  const impact=intercept(from,boat,new Vector3());
+  assert.ok(impact.distanceTo(new Vector3(-4.8,7*.26+2.6*.74+34*.26*.74,.08))<1e-6);
+  patch.dispose();
+});
+
+test('The island is optional, reversible mid-voyage and only opens after docking',()=>{
+  const trip=crossing();
+  const offshore=trip.tick(100);
+  trip.toggle();
+  assert.equal(trip.tick(1.6).open,0);
+  trip.toggle();
+  assert.deepEqual(trip.tick(1.6),offshore);
+  trip.toggle();
+  const dock=trip.tick(5.39);
+  assert.equal(dock.near,1);
+  assert.equal(dock.open,0);
+  assert.equal(trip.tick(2.1).reveal,1);
+  trip.toggle();
+  assert.deepEqual(trip.tick(5),offshore);
+  assert.equal(trip.busy,false);
 });
 
 test('Pointer travel moves only the camera. A return drag still suppresses click.',t=>{
@@ -402,7 +426,9 @@ async function glb(file,parse=bytes=>new GLTFLoader().parseAsync(bytes,'')){
   };
   try{
     const model=await parse(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length));
-    assert.ok(decoded.length>0&&decoded.every(Boolean));
+    // The island is painted with vertex colours and glTF materials.
+    if(file==='island')assert.equal(decoded.length,0);
+    else assert.ok(decoded.length>0&&decoded.every(Boolean));
     return model;
   }finally{
     if(self===undefined)delete globalThis.self;
@@ -834,4 +860,81 @@ test('The wreck sits on a seabed reaching the lens, even in portrait',async()=>{
       assert.ok(octopus.position.y>site.position.y+.2*octopus.scale.y);
     }
   }
+});
+
+test('The glass cuts the same moving Tempest swell in both views and stays inside their overlap',()=>{
+  const sea=tempestSea({}),camera=new PerspectiveCamera(46,1.8,.1,350);
+  camera.position.set(38,17,14);
+  camera.lookAt(0,2,0);
+  const pane=new Uint8Array(192);
+  const frame={cove:{x:-61,z:-68},offset:.17,distance:41};
+  const sample=t=>{
+    shoreline(pane,camera,sea.height,t,frame);
+    assert.ok(pane.every(v=>v>24&&v<232));
+    return pane.slice();
+  };
+  const start=sample(0);
+  assert.ok(Math.max(...start)-Math.min(...start)>20);
+  assert.notDeepEqual(sample(1),start);
+  assert.deepEqual(sample(0),start);
+  camera.lookAt(-4,0,19);
+  assert.notDeepEqual(sample(0),start);
+  shoreline(pane,camera,()=>0,0,frame);
+  assert.equal(new Set(pane).size,1);
+  camera.aspect=.44;
+  for(let t=0;t<24;t+=.7)sample(t);
+});
+
+test('The Blender bell closes ahead of its rim, propels the jelly, then the filaments trail',async()=>{
+  installGarden(await glb('reef'));
+  const j=fromReef('Jelly');
+  const weights=name=>{
+    const mesh=j.body.children.find(o=>o.morphTargetDictionary?.[name]!==undefined);
+    return mesh.morphTargetInfluences[mesh.morphTargetDictionary[name]];
+  };
+  const at=seconds=>{
+    driftJelly(j,0,seconds/.99,{span:40,dt:1/60,offset:0},0);
+    return {y:j.body.position.y,contract:weights('Contract'),curl:weights('Curl'),trail:weights('TrailSin')};
+  };
+  const start=at(1/24),push=at(13/24),curl=at(16/24),rest=at(43/24);
+  assert.ok(push.contract>start.contract+.65&&push.contract>rest.contract+.6);
+  assert.ok(curl.curl>push.curl);
+  assert.ok(Math.abs(curl.trail-rest.trail)>.05);
+  assert.ok((push.y-start.y)/(13-1)>(rest.y-curl.y)/(43-16)*2);
+  const frame={span:40,offset:0,dt:1/60,cursor:[18,-10]};
+  for(let i=0;i<360;i++)driftJelly(j,0,2+i/60,frame,0);
+  assert.ok(j.x>4);
+  frame.cursor=[-18,10];
+  for(let i=0;i<600;i++)driftJelly(j,0,8+i/60,frame,0);
+  assert.ok(j.x<0);
+});
+
+test('The exported island opens its own chest at the jetty and resets on casting off',async()=>{
+  installFlagship(await glb('flagship'));
+  const model=await glb('island');
+  const click=new EventTarget(),hint={},frame={dt:.1};
+  const deck={querySelector:n=>n==='.landfall'?click:hint,classList:{toggle(){}}};
+  const dock=harbour(deck,Promise.resolve(model),()=>{});
+  await Promise.resolve();
+  const lid=model.scene.getObjectByName('Lid');
+  assert.ok(model.scene.getObjectByName('Pennant')&&lid);
+  assert.equal(click.hidden,false);
+  let clock=0;
+  const tick=n=>{for(let i=0;i<n;i++){dock.step(frame);dock.advance(clock+=frame.dt,frame);}};
+  tick(1);
+  assert.equal(dock.busy,false);
+  click.dispatchEvent(new Event('click'));
+  tick(27);
+  assert.equal(click.textContent,'Turn back');
+  assert.equal(Math.abs(lid.rotation.x),0);
+  tick(51);
+  assert.equal(click.textContent,'Cast off');
+  assert.equal(hint.textContent,'Treasure found');
+  assert.ok(lid.rotation.x<-1.4);
+  assert.equal(frame.cove.reveal,1);
+  click.dispatchEvent(new Event('click'));
+  tick(39);
+  assert.equal(dock.busy,false);
+  assert.equal(Math.abs(lid.rotation.x),0);
+  assert.equal(frame.cove.reveal,0);
 });

@@ -893,20 +893,25 @@ illustrations in `tools/Artwork/`. The script uses Node.js, cwebp, ImageMagick a
 the browser with fictional data and never connects to a coordinator.
 
 Choose a sea at the top of the page or open it directly.
-[High Seas](https://ethansk.github.io/the-fleet/?sea=high-seas) is the default.
+[Tempest](https://ethansk.github.io/the-fleet/?sea=tempest) is the default.
 Try [Northern Lights](https://ethansk.github.io/the-fleet/?sea=northern-lights),
-[Tempest](https://ethansk.github.io/the-fleet/?sea=tempest) or
+[High Seas](https://ethansk.github.io/the-fleet/?sea=high-seas) or
 [Sunbreak](https://ethansk.github.io/the-fleet/?sea=sunbreak).
 Switching seas keeps the fleet and score in play. Copy the address to
 share that view.
 
-Drag to look around the flagship. Click a friendly ship to take command,
-then click the red sails. Three hits sink a ship. The first rival appears
+Drag to look around the flagship. Click a friendly ship or its matching
+number at the top to take command. Click the red sails as fast as you
+like. Three hits sink a ship. The first rival appears
 ahead after 12 seconds of play. Look to port or starboard for an immediate
 encounter. Raise **Shield** on the ship under fire to intercept an incoming
-shot.
+shot. The shield faces the attack.
 
-Scroll past the waves to dive. For a longer battle, choose **Set sail**
+Click the island or choose **Sail to island** to dock. **Cast off** brings
+you back to the battle with your ship and score intact.
+
+Scroll past the waves to dive. Hold the pointer still to gather a school
+of fish, then move it to guide them. Distant animals follow more slowly. For a longer battle, choose **Set sail**
 to keep the sea in view while you read. **Dive** returns to the aquarium.
 With a game control focused, use these keys.
 
@@ -931,13 +936,13 @@ for up to a week or until the bundle changes. The score lasts for one visit.
 
 Edit playback in `docs/water.js`. The 3D source lives in `tools/water/`.
 Start with `ocean.js` for the surface or `aquarium.js` for the dive.
-The editable ship, crew, reef, wreck and animals live in
+The editable ship, crew, island, reef, wreck and animals live in
 `tools/Artwork/*.blend`. To refresh the models, run this from the project
 root with Blender 5.3.1 on your path. You can narrow the loop to the
 model you changed.
 
 ```sh
-for model in Flagship Reef Wildlife Wreck Pelagic
+for model in Flagship Reef Wildlife Wreck Pelagic Island
 do
   blender --background --factory-startup --disable-autoexec \
     "tools/Artwork/$model.blend" --python-exit-code 1 \

@@ -8,23 +8,26 @@ import { fromReef, hasGarden } from './garden.js';
 import { canyon } from './canyon.js';
 import { seabed } from './seabed.js';
 import { shoals } from './shoals.js';
+import { cruise, divePointer, driftJelly } from './swimming.js';
+import { contact, meniscus, waterglass } from './cutaway.js';
 import { lens, paint } from './lens.js';
 import { detail, pixelRatio } from './quality.js';
 
-const {cos,sin,PI,exp}=Math;
-const TAU=2*PI;
+const {cos,sin,PI}=Math;
 
 // Looking up through ripples: rays spread from moving patches of light.
 // The sky above the reef dims as the reader descends past each school. — GPT-6.3 Astra
 function shafts(scene){
-  const uniforms={clock:{value:0},depth:{value:0},aspect:{value:1},polar:{value:0}};
+  const uniforms={clock:{value:0},depth:{value:0},aspect:{value:1},polar:{value:0},
+    glass:{value:waterglass},contact:{value:contact},viewport:{value:1}};
   const light=new Mesh(new PlaneGeometry(2,2),new ShaderMaterial({
     depthTest:false,depthWrite:false,uniforms,
     vertexShader:`
       varying vec2 v;
       void main(){ v=uv; gl_Position=vec4(position.xy,1.,1.); }`,
     fragmentShader:`
-      uniform float clock,depth,aspect,polar;
+      uniform float clock,depth,aspect,polar,viewport;
+      ${meniscus}
       varying vec2 v;
       float hash(vec2 p){
         vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);
@@ -45,30 +48,37 @@ function shafts(scene){
       void main(){
         float t=clock*.25;
         vec2 p=vec2((v.x-.65)*aspect,1.-v.y);
+        // The light ceiling follows the moving contact on the aquarium
+        // glass. Its small waves converge away from the camera.
+        float edge=0.;
+        if(glass.z>1.) edge=max(0.,1.-glass.w-profile(v.x)*glass.z/viewport);
+        float water=max(0.,p.y-edge);
         float d=depth+p.y;
-        float fall=exp(-1.37*d);
-        float sun=exp(-abs(p.x)*2.14);
-        float spread=.28+d*.47;
-        float a=p.x/spread;
-        float w=clouds(vec2(a*7.1+sin(t)*.41,t*.74));
-        float n=clouds(vec2(a*19.-.51*t,t*.36));
-        float beam=pow(.4*w+.6*n,3.5)*(2.5+sin(a*37.+t))*.8;
-        float s=smoothNoise(vec2(p.x*17.,d*14.+t));
-        float caustic=0.;
-        vec2 q=vec2(4.*p.x,1.5)/(d+.068);
-        q+=vec2(.42*t,-.65*t);
-        for(int i=0;i<4;i++){
-          q+=.43*sin(q.yx*1.5+t)+.14*cos(q.xy*3.-t);
-          caustic+=.26*exp(-abs(sin(q.x*1.9)+cos(q.y*2.6))*(6.+4.*s));
+        float sun=exp(-abs(p.x+.037*sin(.71*t))*2.4);
+        float a=(p.x+.09*d)/(.38+d*.61);
+        float w=clouds(vec2(a*4.8+sin(t)*.61,t*.74));
+        float n=clouds(vec2(a*17.-.61*t,t*.36));
+        float beam=pow(.51*w+.49*n,4.4)*2.9;
+        float cloud=clouds(vec2(a*2.+t*.42,d*.6+4.3));
+        float shade=.31+.69*smoothstep(.24,.72,cloud);
+        vec3 rgb=mix(vec3(.003,.018,.054),vec3(.01,.245,.333),exp(-.67*d));
+        rgb+=vec3(.009,.29,.315)*exp(-1.7*d)*(.36+sun);
+        rgb+=vec3(.52,.91,.86)*(beam+.049*w)*exp(-d*1.03)*shade;
+        float cap=depth+mix(water,p.y*.67,.57);
+        if(cap<.49){
+          vec2 q=vec2(p.x*2.39,.78)/(.084+cap);
+          q.y+=.71*clouds(q*1.54+vec2(-t,.72*t));
+          float fold=clouds(q*vec2(2.8,4.1)+vec2(-t,t));
+          float chop=clouds(q*vec2(6.72,10.7)+vec2(1.3*t,-1.6*t)+fold*4.1);
+          float opening=smoothstep(.43,.69,.42*fold+.58*chop);
+          float flash=pow(opening,5.);
+          float veil=1.-smoothstep(.02,.34,cap);
+          rgb*=1.+(fold-.54)*veil*.82;
+          rgb+=vec3(.59,.85,.82)*(.16+sun)*(.29*opening+.37*flash+.12)*veil;
         }
-        vec3 rgb=mix(vec3(.005,.033,.081),vec3(.012,.24,.32),exp(-.47*d));
-        rgb+=vec3(.005,.285,.312)*fall*(.5+sun);
-        float shade=.56+.44*smoothstep(.28,.74,clouds(vec2(a*3.7+t*.73,t*.45+4.1)));
-        rgb+=vec3(.29,.91,.87)*(.84*beam+.036*w)*exp(-d*1.28)*shade;
-        rgb+=vec3(.61,.99,.88)*(.2+sun)*(caustic*1.45+.22)*exp(-d*5.);
-        rgb+=vec3(.52,.82,.91)*exp(-length(p*vec2(.93,2.))*6.-depth*4.);
-        rgb+=vec3(.008,.028,.07)*clouds(p*4.+vec2(t*.18,depth));
-        rgb*=1.-.42*smoothstep(.25,1.52,abs(p.x));
+        rgb+=vec3(.43,.58,.6)*sun*exp(-4.*(depth+water))*shade;
+        rgb+=vec3(.012,.047,.059)*clouds(p*4.+vec2(t*.18,depth));
+        rgb*=1.-.48*smoothstep(.21,1.47,abs(p.x));
         rgb=mix(rgb,rgb.bgr*vec3(.21,.79,1.)+vec3(.012,.024,.17),polar*.4);
         gl_FragColor=vec4(rgb,1.);
         ${paint}
@@ -115,7 +125,7 @@ function plankton(scene){
 
 // Free swimmers move in the same volume as slow, fixed reef shelves.
 // Turning follows the tangent of each path. A shoal parts around the shark
-// and the reader's pointer, then settles back into formation. — GPT-6.3 Astra
+// while curious fish circle the reader’s pointer. — GPT-6.3 Astra
 export function createAquarium(canvas,context,assets,refresh) {
   const renderer=new WebGLRenderer({canvas,context,alpha:true});
   const film=lens(renderer,true);
@@ -142,16 +152,19 @@ export function createAquarium(canvas,context,assets,refresh) {
         .replace('#include <project_vertex>', '#include <project_vertex>\nreefPosition=(modelMatrix*vec4(transformed,1.)).xyz;');
       shader.fragmentShader='varying vec3 reefPosition; uniform float tide;\n'+shader.fragmentShader
         .replace('#include <opaque_fragment>',`
-          vec2 st=reefPosition.xz*.86+reefPosition.y*vec2(-.29,.62);
-          vec2 a=st+.61*sin(st.yx*1.38+tide*.43)+.21*sin(st*3.9-tide*.54);
-          float caustic=exp(-9.*abs(sin(a.x*2.77)+cos(a.y*3.58)));
-          float grain=fract(52.982*fract(dot(floor(st*96.),vec2(.06711,.00583))));
-          float sediment=sin(st.x*13.+sin(st.y*11.))*sin(st.y*16.+sin(st.x*6.));
-          float porous=sin(st.x*37.+cos(st.y*31.))*cos(st.y*43.-sin(st.x*24.));
-          outgoingLight*=vec3(.69,.87,.93)*(.81+.14*grain+.12*sediment);
-          outgoingLight*=1.-.24*max(0.,-normal.y)+.081*porous;
-          outgoingLight+=vec3(.38,.79,.81)*caustic*.27*max(0.,normal.y+.29);
-          outgoingLight+=vec3(.007,.082,.11)*pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+          vec2 st=reefPosition.xz*1.67+reefPosition.y*vec2(-.43,.89);
+          vec2 a=st+.52*sin(st.yx*1.19+tide*.43)+.15*sin(st*3.9-tide*.54);
+          float ridge=sin(a.x*2.77)+cos(a.y*3.58);
+          float caustic=exp(-6.*abs(ridge))/(1.+fwidth(ridge)*3.);
+          float grain=fract(52.982*fract(dot(floor(st*63.),vec2(.06711,.00583))));
+          float light=.74+.19*sin(st.x*.41+tide*.83+sin(st.y*.57))+.07*grain;
+          float above=max(0.,normal.y);
+          float rim=pow(max(0.,1.-abs(dot(normal,normalize(vViewPosition)))),3.);
+          float range=smoothstep(11.,56.,length(vViewPosition));
+          outgoingLight*=mix(vec3(.83,.96,.97),vec3(.31,.72,.89),range)*light;
+          outgoingLight*=1.-.27*max(0.,-normal.y);
+          outgoingLight+=vec3(.55,.82,.81)*caustic*.22*above*above;
+          outgoingLight+=vec3(.02,.12,.146)*rim*(.43+above);
           #include <opaque_fragment>`);
     };
     below.set(material,submerged);
@@ -178,15 +191,13 @@ export function createAquarium(canvas,context,assets,refresh) {
       shoal=shoals(add);
     }
   }
-  let w,h,resize=true,prev=0,markerX=-1000,markerY=0,energy=0,offset=0,midway=0,last=0,top=0;
+  let w,h,bounds,resize=true,prev=0,offset=0,midway=0,last=0;
+  const pointer=divePointer(document,window),focus={};
   const lod=detail('aquarium');
   let dirty=true;
   new ResizeObserver(()=>{resize=dirty=true;refresh();}).observe(canvas);
   new ResizeObserver(()=>{dirty=true;}).observe(ocean);
   window.addEventListener('scroll',()=>{dirty=true;},{passive:true});
-  document.addEventListener('pointermove',e=>{
-    markerX=e.clientX;markerY=e.clientY;energy=1;
-  },{passive:true});
   return {draw(t,elapsed){
     const dt=Math.min(.1,t-prev);prev=t;
     if(lod.sample(resize?0:elapsed)||resize){
@@ -196,68 +207,66 @@ export function createAquarium(canvas,context,assets,refresh) {
       renderer.setSize(Math.round(w*r),Math.round(h*r),false);
       film.resize(lod.tier);
       camera.aspect=w/h;camera.updateProjectionMatrix();
-      rays.aspect.value=camera.aspect;flecks.size.value=h*r;
+      rays.viewport.value=h;rays.aspect.value=camera.aspect;flecks.size.value=h*r;
       resize=false;dirty=true;
     }
     if(dirty){
-      const bounds=canvas.getBoundingClientRect(),g=gap.getBoundingClientRect();
+      bounds=canvas.getBoundingClientRect();
+      const {top}=bounds,g=gap.getBoundingClientRect();
       offset=Math.max(0,bounds.top-ocean.getBoundingClientRect().top)/h;
       const end=shelf.getBoundingClientRect();
-      top=bounds.top;
       film.depth(h,deck.getBoundingClientRect().bottom-top);
       midway=(g.top+.46*g.height-top)/h;
       last=end.height?(end.top+.53*end.height-top)/h:4;
       dirty=false;
     }
-    energy*=exp(-dt*1.28);
     const polar=polarChoice.closest('.seas').hidden?deepPolar:polarChoice.getAttribute('aria-pressed')==='true';
     const depth=Math.min(4,offset);
-    const span=23.78*camera.aspect;
+    const height=2*camera.position.z*Math.tan(camera.fov*PI/360);
+    const span=height*camera.aspect;
     rays.clock.value=flecks.t.value=t;
     flecks.descent.value=offset*18;
     rays.depth.value=depth*.71;rays.polar.value=polar?1:0;
-    scene.fog.color.setRGB(.001,.118,.168).multiplyScalar(1/(1+.99*depth));
-    const cursor=[(markerX/w-.5)*span,(.5-(markerY-top)/h)*23.78];
-    const frame={span,midway,offset,last,cursor,energy,depth,ice:rays.polar.value};
+    scene.fog.color.setRGB(.001,.083,.122).multiplyScalar(1/(1+.99*depth));
+    const cursor=pointer(bounds,height);
+    focus.moved=cursor&&(cursor[0]!==focus.cursor?.[0]||cursor[1]!==focus.cursor?.[1]);
+    focus.cursor=cursor;
+    if(!cursor)focus.animal=null;
+    const frame={span,midway,offset,last,cursor,focus,dt,depth,ice:rays.polar.value};
     if(!ledges||!shoal)populate();
     ledges?.(frame);
     const visitors=debris(t,frame);
     for(const [i,a] of giants.entries()){
       const whale=i<2,shark=i===2;
-      const p=whale?2.25+t*.092+i*.44:shark?t*.168-.78:1.32+t*.253+i*.213;
+      const p=whale?2.25+t*.092+i*.44:shark?t*.168-.78:1.32+t*.253+i*.213+.11*sin(t*.42+i);
       // The family cruises beneath the waterline and the calf follows its
       // mother down. The sea floor moves upwards during the descent.
-      const y=whale?3.31-i*3.67+12.64*offset-2.15*cos(.16*t-i*.69):
-        shark?(.47-midway)*19:(.085-midway)*19+1.38*sin(p*2.6)+(i-4)*1.86;
+      const anchor=whale?3.31-i*3.67+12.64*offset:
+        shark?(.47-midway)*19:(.085-midway)*19+(i-4)*1.86;
       const {body:b}=a;
-      b.visible=Math.abs(y)<21;
-      if(!b.visible)continue;
+      b.visible=Math.abs(anchor)<21;
       const width=whale?.33:shark?.41:.36;
-      const dist=whale?-8.43-i*2.9:shark?5.6:-6.1;
+      const dist=whale?-8.43-i*2.9:shark?5.6:-6.1+(i-4)*1.73;
       const radial=width*span*(1-dist/28);
       const slope=shark?1.16:whale?.94:1.55;
-      b.position.set(radial*sin(p),y+slope*sin(p*2.3+i*.6),dist+5*cos(p));
-      b.rotation.set(.12*cos(2*p),Math.atan2(-5*sin(p),-radial*cos(p)),-.174*cos(2.3*p+i*.6),'YXZ');
-      a.swim(t*(whale?1.76:shark?2.86:4.81)+i);
+      const y=slope*sin(p*2.3+i*.6)+(whale?-2.15*cos(.16*t-i*.69):shark?0:1.38*sin(p*2.6));
+      // A strong fluke beat lifts a mammal's body into a glide. The
+      // shark drives laterally and holds a steadier depth. — GPT-6.3 Astra
+      const phase=a.phase??i*1.47;
+      const beat=sin(phase),lift=shark?0:(whale?.29:.22)*beat;
+      const side=shark?.23*beat:0;
+      const pace=whale?4.37-i*.41:shark?5.21:7.82-.43*(i-3);
+      const speed=cruise(a,frame,anchor,radial*sin(p),y+lift,dist+5*cos(p)+side,
+        Math.atan2(-5*sin(p),-radial*cos(p)),.12*cos(2*p)+.063*beat,p*3.7,pace);
+      if(b.visible){
+        const thrust=.78+.22*sin(p*4.1+i*.9);
+        a.phase=phase+dt*((whale?1.24:shark?1.65:2.41)+thrust*speed*(whale?.37:shark?.46:.58));
+        a.swim(a.phase);
+      }
     }
     shoal?.(t,dt,frame,giants,visitors);
     const bottom=Math.min(1,Math.max(0,1.45-last));
-    for(const [i,j] of jellies.entries()){
-      const a=t*(.39+.05*sin(i))+i*37.6;
-      const b=j.body;
-      b.position.set(span*.41*sin(i*7.32+.41*sin(a*.25))+.8*sin(a),
-        (t*(.56+.12*sin(i))+i*13.41+offset*19.38)%45-21+.27*sin(a*4),3+5*sin(i*.871));
-      // The current splits around the wreck. The two streams pass
-      // entirely in front of and behind the rigging, clear of its deck.
-      const side=i%2?1:-1;
-      const split=.5+.5*cos(i*1.58+.34*a);
-      const lane=side*span*(.272+.171*split);
-      b.position.x+=(lane-b.position.x)*bottom*.91;
-      b.position.z+=((i%3?-15.4:10.85)-b.position.z)*bottom;
-      b.scale.setScalar((.98+.8*(1+sin(i*7.79)))*(1-(i%3?.05:.38)*bottom));
-      b.rotation.z=.25*cos(a);
-      j.pose(t*(.61+.14*cos(i))+i);
-    }
+    for(const [i,j] of jellies.entries())driftJelly(j,i,t,frame,bottom);
     for(const [i,r] of reefs.entries()){
       const side=i%2?1:-1,layer=Math.floor(i*.5);
       // Reefs rise past the camera with the page. Offset each ledge to

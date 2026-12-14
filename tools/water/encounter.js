@@ -4,7 +4,7 @@ export function encounter() {
   const targets=[0,-1,-1,1,1].map((side,i)=>({
     side,lane:i?(i-1)%2:0,phase:'waiting',age:0,hits:0,bursts:[],generation:0
   }));
-  let view=0,pan=0,score=0,clock=0,nextShot=0;
+  let view=0,pan=0,score=0,clock=0;
   function enter(t){
     t.hits=t.age=0;t.phase='approach';t.bursts.length=0;
   }
@@ -18,19 +18,18 @@ export function encounter() {
   const ready=t=>t.phase==='approach'||t.phase==='waiting';
   const available=t=>t.side===side()&&ready(t);
   function fire(preferred,origin={x:0,y:3,z:0}) {
-    if(clock<nextShot)return false;
     const target=preferred??targets.find(available);
     if(!target||!targets.includes(target)||!ready(target))return false;
     if(target.phase==='waiting')enter(target);
     target.age=Math.max(target.age,1.4);
     target.bursts.push({piece:target.hits++,age:-.28,origin});
     if(target.hits===3)target.phase='flight';
-    nextShot=clock+.16;
     return true;
   }
-  function tick(dt){
-    clock+=dt;
+  function tick(dt,docking=false){
     pan+=(view-pan)*(1-Math.exp(-8*dt));
+    if(docking)dt=0;
+    clock+=dt;
     for(const t of targets){
       t.age+=dt;
       if(t.phase==='waiting'&&!t.side&&clock>=12)enter(t);
@@ -41,7 +40,7 @@ export function encounter() {
       }
       if(t.phase==='burning'&&t.age>2.3){t.age=0;t.phase='sunk';}
     }
-    return {pan,view:side(),score,targets,round:Math.floor(score/5)+1,loaded:clock>=nextShot&&targets.some(available)};
+    return {pan,view:side(),score,targets,round:Math.floor(score/5)+1};
   }
   return {look,turn:delta=>look(view+delta),fire,tick};
 }
