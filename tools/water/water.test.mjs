@@ -5,7 +5,7 @@ import { watchWater, chooseSea, fetchFlagship } from '../../docs/water.js';
 import { fable } from './fable.js';
 import { seabed } from './seabed.js';
 import { canyon } from './canyon.js';
-import { DirectionalLight, FogExp2, Group, HemisphereLight, PerspectiveCamera, Raycaster, Scene, Vector3 } from 'three';
+import { Box3, DirectionalLight, FogExp2, Group, HemisphereLight, PerspectiveCamera, Raycaster, Scene, Vector3 } from 'three';
 import { loadFleet, loadDive } from './ocean.js';
 import { wildlife } from './wildlife.js';
 import { crossings } from './breach.js';
@@ -27,7 +27,7 @@ import { installGarden,fromReef } from './garden.js';
 import { detail } from './quality.js';
 import { chase, frameShip, framing, height, trim } from './swell.js';
 import { flight, flightTime, landfall } from './arc.js';
-import { encounter } from './encounter.js';
+import { encounter, sinkSeconds, smokeSeconds } from './encounter.js';
 import { helm, connectHelm } from './helm.js';
 
 test('Choose a sea before the engine arrives and preserve the rest of its link',()=>{
@@ -302,7 +302,7 @@ test('Rapid shots do not teleport a rival still sailing into view',()=>{
   assert.deepEqual(at(end),predicted);
 });
 
-test('Ships lose three separate pieces and return after sinking, exactly one point per ship',()=>{
+test('Ships take three hits and return only after sinking, exactly one point per ship',()=>{
   const game=encounter();
   const t=game.tick(12.2).targets[0];
   for(let lap=0;lap<12;lap++){
@@ -314,13 +314,47 @@ test('Ships lose three separate pieces and return after sinking, exactly one poi
     assert.equal(t.phase,'flight');
     assert.equal(game.tick(.12).score,lap);
     assert.equal(game.tick(.41).score,lap+1);
-    assert.equal(t.phase,'burning');
+    assert.equal(t.phase,'sinking');
     assert.equal(game.tick(2.4).score,lap+1);
+    assert.equal(t.phase,'sinking');
+    assert.equal(game.fire(t),false);
+    game.tick(sinkSeconds-2.4);
     assert.equal(t.phase,'sunk');assert.equal(game.fire(t),false);
     game.tick(.61);
     assert.equal(t.phase,'approach');
     assert.equal(t.hits,0);assert.equal(t.bursts.length,0);
   }
+});
+
+test('A volley spawns separate blasts once, clocked through a pause and a replacement',()=>{
+  const game=encounter();
+  const {targets:[target],explosions}=game.tick(0);
+  const point={x:1,y:2,z:3};
+  for(let i=0;i<3;i++)game.fire(target);
+  const last=target.bursts.at(-1);
+  game.strike(last,point);
+  assert.equal(explosions.length,0);
+  game.tick(-last.age+.03);
+  for(const event of target.bursts){
+    game.strike(event,point);
+    game.strike(event,point);
+    point.x++;
+  }
+  assert.deepEqual(explosions.map(e=>e.x),[1,2,3]);
+  const plume=explosions.at(-1),elapsed=plume.age;
+  assert.equal(elapsed,last.age);
+  game.tick(10,true);
+  assert.equal(plume.age,elapsed);
+  game.tick(sinkSeconds);
+  assert.equal(target.phase,'sunk');
+  assert.deepEqual(explosions,[plume]);
+  game.tick(.5);
+  assert.equal(target.generation,1);
+  assert.ok(game.fire(target));
+  assert.equal(explosions[0].x,3);
+  assert.equal(explosions[0].age,elapsed+sinkSeconds+.5);
+  game.tick(smokeSeconds-sinkSeconds-.5);
+  assert.equal(explosions.length,0);
 });
 
 test('Looking to either side reveals a distinct pair, and a shot remembers its ship',()=>{
@@ -831,7 +865,7 @@ test('The nine sailors, canvas and paddle wheel are animated by the exported fla
   crew.forEach((n,i)=>assert.notDeepEqual(a.people[i],b.people[i],n.name));
 });
 
-test('Select an escort and fire without advancing time or leaving the current world',async t=>{
+async function crewedBattle(t){
   fixture(t);
   installFauna(await glb('wildlife'));
   installFlagship(await glb('flagship'));
@@ -859,6 +893,59 @@ test('Select an escort and fire without advancing time or leaving the current wo
   const f={dt:0,width:70,distance:45,offset:.17};
   game.prepare(f);
   game.advance(0,f,camera,ship,()=>{});
+  return {game,f,camera,ship,engine,deck,buttons};
+}
+
+test('The Blender hull goes under bow first and the blast stays behind when the model is reused',async t=>{
+  const {game,f,camera,ship,buttons}=await crewedBattle(t);
+  const fire=()=>buttons.get('[data-fire]').dispatchEvent(new Event('click'));
+  let now=0;
+  function advance(dt){
+    f.dt=dt;
+    game.prepare(f);
+    game.advance(now+=dt,f,camera,ship,()=>{},()=>({y:0,pitch:0,roll:0,bow:0}),()=>0);
+    game.group.updateMatrixWorld(true);
+  }
+  fire();fire();fire();
+  const target=f.game.targets[0];
+  advance(-target.bursts.at(-1).age+.01);
+  const rival=f.hulls[0],mast=rival.getObjectByName('main');
+  const blast=f.game.explosions.at(-1);
+  const anchor=({x,y,z})=>[x,y,z];
+  const centre=anchor(blast);
+  assert.equal(f.game.explosions.length,3);
+  advance(2.67);
+  assert.equal(target.phase,'sinking');
+  assert.ok(rival.visible&&mast.visible&&mast.rotation.x>.2);
+  assert.ok(rival.localToWorld(new Vector3(-10,1,0)).y<0);
+  assert.ok(rival.localToWorld(new Vector3(10,1,0)).y>0);
+  assert.ok(new Box3().setFromObject(mast).max.y>0);
+  assert.deepEqual(anchor(blast),centre);
+  advance(sinkSeconds-2.78);
+  assert.ok(rival.visible);
+  for(const section of rival.children.filter(n=>n.visible)){
+    assert.ok(new Box3().setFromObject(section).max.y<0,section.name);
+  }
+  advance(.12);
+  assert.equal(rival.visible,false);
+  const smoke=()=>game.group.children[0].children.filter(n=>n.visible&&n.material?.uniforms?.field);
+  assert.equal(smoke().length,1);
+  const cloud=smoke()[0];
+  const x=cloud.position.x;
+  advance(.5);
+  assert.equal(target.generation,1);
+  assert.equal(f.game.score,1);
+  assert.ok(rival.visible&&rival.children.every(n=>n.visible));
+  assert.equal(mast.rotation.x,0);
+  assert.deepEqual(anchor(f.game.explosions[0]),centre);
+  assert.ok(cloud.visible&&cloud.position.x>x);
+  advance(smokeSeconds-sinkSeconds);
+  assert.equal(smoke().length,0);
+  assert.equal(f.game.explosions.length,0);
+});
+
+test('Select an escort and fire without advancing time or leaving the current world',async t=>{
+  const {game,f,camera,ship,engine,deck,buttons}=await crewedBattle(t);
   const key=code=>deck.dispatchEvent(Object.assign(new Event('keydown'),{code}));
   key('Digit2');
   const press=()=>deck.dispatchEvent(Object.assign(new Event('pointerdown'),{button:0,clientX:1220,clientY:154}));

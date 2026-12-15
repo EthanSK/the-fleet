@@ -2,8 +2,9 @@
 // The rising column, its shadows and the ember trails turn with the scene. — GPT-6.3 Astra
 import {
   AdditiveBlending, Data3DTexture, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter,
-  Mesh, PlaneGeometry, RepeatWrapping, ShaderMaterial, SphereGeometry, Vector3
+  MathUtils, Mesh, PlaneGeometry, RepeatWrapping, ShaderMaterial, SphereGeometry, Vector3
 } from 'three';
+import { blastSeconds, smokeSeconds } from './encounter.js';
 
 // The channels contain independent scalar fields for shading and
 // turbulent motion. All five rivals use the same small volume. — GPT-6.3 Astra
@@ -28,7 +29,7 @@ function eddies(){
 const volume=`
   uniform highp sampler3D field;
   uniform vec3 centre,axes;
-  uniform float age,offset;
+  uniform float age,offset,opacity;
   uniform mat4 projectionMatrix;
   uniform int steps;
   varying vec3 surface;
@@ -49,7 +50,9 @@ const volume=`
     float cooling=smoothstep(.07,1.72,age);
     float blink=exp(-age*11.);
     float drift=age*.71;
-    float envelope=1.-smoothstep(1.51,2.56,age);
+    // Fade the entire column as it thins. Several clouds on the same
+    // deck would otherwise stay opaque until their last few frames.
+    float envelope=.42+.58*opacity;
     for(int i=0;i<steps;i++,point+=stride*ray){
       vec3 p=point;
       p.x-=.16*p.y;
@@ -88,7 +91,7 @@ const volume=`
     if(visibility>.994)discard;
     vec4 clip=projectionMatrix*viewMatrix*vec4(centre+hit*axes,1.);
     gl_FragDepth=clamp(.5+.5*clip.z/clip.w,0.,1.);
-    gl_FragColor=vec4(radiance/(1.-visibility),1.-visibility);
+    gl_FragColor=vec4(radiance/(1.-visibility),opacity*(1.-visibility));
     #include <colorspace_fragment>
   }`;
 
@@ -141,8 +144,12 @@ export function firelight(group){
   const field=eddies(),cloud=new SphereGeometry(1,22,16),sparks=embers();
   const pool=[];
   let used=0;
+  function next(){
+    if(used===pool.length)pool.push(create());
+    return pool[used++];
+  }
   function create(){
-    const u={field:{value:field},age:{value:0},offset:{value:0},
+    const u={field:{value:field},age:{value:0},offset:{value:0},opacity:{value:1},
       steps:{value:32},centre:{value:new Vector3()},axes:{value:new Vector3()}};
     const fire=new Mesh(cloud,new ShaderMaterial({
       uniforms:u,transparent:true,depthWrite:false,
@@ -174,12 +181,24 @@ export function firelight(group){
     group.add(fire,spray);
     return {
       hide(){fire.visible=spray.visible=false;},
-      show(x,y,z,k,age,phase,tier){
-        fire.visible=age<2.56;
-        spray.visible=age<1.27;
-        const radius=k*(2+8.4*(1-Math.exp(-10*age))+1.6*age);
-        fire.position.set(x+k*3*age*age,y+k*(2.3+age*6.2),z);
-        fire.scale.set(radius,radius*(.86+.51*age),radius);
+      show(x,y,z,k,age,phase,tier,smoke=false){
+        fire.visible=true;
+        spray.visible=!smoke&&age<1.27;
+        if(smoke){
+          // Lower, cooler smoke peels away from the rising flash. Wind
+          // stretches it downwind as it loses density. — GPT-6.3 Astra
+          const drift=age/smokeSeconds;
+          const r=k*(4.6+8*drift);
+          fire.position.set(x+k*(2+32*drift),y+k*(4+19*drift),z);
+          fire.scale.set(r*(1+drift),r*.94,r);
+          u.opacity.value=.83*MathUtils.smoothstep(age,.6,1.8)*(1-MathUtils.smoothstep(drift,.3,1));
+          age=1.86+age*.43;
+        }else{
+          const radius=k*(2+8.4*(1-Math.exp(-10*age))+1.6*age);
+          fire.position.set(x+k*3*age*age,y+k*(2.3+age*6.2),z);
+          fire.scale.set(radius,radius*(.86+.51*age),radius);
+          u.opacity.value=1-MathUtils.smoothstep(age,.54,blastSeconds);
+        }
         spray.position.set(x,y,z);spray.scale.setScalar(k);
         spray.rotation.y=phase*3.57;
         u.age.value=age;
@@ -195,9 +214,11 @@ export function firelight(group){
       for(let i=0;i<used;i++)pool[i].hide();
       used=0;
     },
-    show(...args){
-      if(used===pool.length)pool.push(create());
-      pool[used++].show(...args);
+    show(x,y,z,k,age,phase,tier){
+      if(age<blastSeconds)next().show(x,y,z,k,age,phase,tier);
+    },
+    smoke({x,y,z,scale,age,seed},tier){
+      if(age>.6&&age<smokeSeconds)next().show(x,y,z,scale,age,seed+.83,tier,true);
     }
   };
 }

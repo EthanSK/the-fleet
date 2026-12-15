@@ -1,10 +1,10 @@
 // ocean.js keeps one battle across every version so switching seas preserves the score, target and outgoing shots. — GPT-6.3 Astra
-import { BoxGeometry, Group, InstancedMesh, MeshStandardMaterial, Object3D, Raycaster, Vector3 } from 'three';
+import { BoxGeometry, Group, MathUtils, InstancedMesh, MeshStandardMaterial, Object3D, Raycaster, Vector3 } from 'three';
 import { wash } from './breach.js';
 import { flight, flightTime, landfall } from './arc.js';
 import { firelight } from './fire.js';
 import { flashRing, streak } from './light.js';
-import { encounter } from './encounter.js';
+import { blastSeconds, encounter, sinkSeconds } from './encounter.js';
 import { flagship } from './flagship.js';
 import { harbour } from './island.js';
 import { squadron } from './squadron.js';
@@ -20,7 +20,9 @@ export function approach(target,index,t,{distance,width,offset,formation=offset}
   const {lane,age,side,generation}=target;
   const intro=Math.min(1,age/1.4);
   const bearing=direction(side),rx=Math.cos(bearing),rz=Math.sin(bearing);
-  const slot=(lane?.334:-.348)*(side>0||(!side&&generation%2)?-1:1);
+  // In the wide view a head-on wreck used to sink directly behind the
+  // escorts. Give it the channel between an escort and the flagship.
+  const slot=side?(lane?.334:-.348)*-side:(generation%2?1:-1)*(formation?.25:.348);
   const slope=(slot+.031*Math.sin(t*.46+index))*Math.min(69,width*(1-2*formation))/distance;
   const turn=slope*slope;
   // across = slope * (distance + far). Solve across² + far² = radius²
@@ -273,66 +275,94 @@ export function rivals(hero,image,engine,cells,island) {
       if(!b.visible)continue;
       enemies[index].advance(t+index*1.4,state);
       const {age,phase}=target;
-      const burning=phase==='burning'?target.bursts.at(-1).age:0;
-      const sinking=Math.min(1,burning/2.1);
-      const {x,z,far,angle,scale,rx,rz}=approach(target,index,t,state);
+      const elapsed=phase==='sinking'?target.bursts.at(-1).age:0;
+      const {x,z,far,angle,scale}=approach(target,index,t,state);
       const buoy=sample(x,z,t,scale,angle);
-      const y=buoy.y-.27-18*scale*sinking*sinking;
+      // The bow floods first. The stern rises clear, the ship lists, then
+      // the weight of the water pulls the whole wreck below the troughs.
+      // Found and fixed by GPT-6.3 Astra.
+      const pitch=MathUtils.smoothstep(elapsed,.12,3.5);
+      const list=MathUtils.smoothstep(elapsed,.54,4.5);
+      const u=elapsed/sinkSeconds;
+      const y=buoy.y-.27-scale*(1.2*pitch+5*u*u+24*u**5);
       b.position.set(x,y,z);
-      b.rotation.set(buoy.roll+sinking*.73,angle,buoy.pitch+sinking*.98,'YXZ');
+      b.rotation.set(buoy.roll*(1-.7*list)+.55*list,angle,
+        buoy.pitch*(1-.77*pitch)+1.02*pitch,'YXZ');
       b.scale.setScalar(scale);
-      if(sinking<.58)state.hulls.push(b);
+      if(u<.58)state.hulls.push(b);
       screen.set(x,y+5*scale,z).project(camera);
       const cx=screen.x*.5+.5;
       const size=camera.zoom*scale/width/(1+far/distance);
-      if((phase==='approach'||phase==='flight'||(phase==='burning'&&burning<.8))&&screen.z<1&&screen.z>0)
+      if(phase!=='sinking'&&screen.z<1&&screen.z>0)
         hits.push({index,generation:target.generation,model:b,source:{x,y,z},depth:screen.z,x:cx,y:.5-screen.y*.5,w:13*size,h:10*size*camera.aspect,target});
-      // Detach actual geometry. The forward mast falls first, then the stern
-      // cabin and aft rig. The last strike rolls and sinks the remaining hull.
+      // Break the foremast, stays and funnels loose. The mainmast buckles
+      // at its foot but goes under with the hull and stern cabin.
       for(const section of b.children){
         const part=section.name;
         const first=part==='fore'||part==='lines';
-        const second=part==='cabin'||part==='aft';
-        const event=target.bursts[first?0:second?1:2];
-        const d=part==='keel'?0:Math.max(0,event?.age??0);
+        const second=part==='aft';
+        if(!first&&!second){
+          const fall=part==='main'?MathUtils.smoothstep(elapsed,1.32,3.86):0;
+          section.rotation.set(.86*fall,0,.27*fall);
+          section.position.set(0,3.2,0).sub(pivot.set(0,3.2,0).applyEuler(section.rotation));
+          continue;
+        }
+        const d=Math.max(0,target.bursts[first?0:1]?.age??0);
         section.visible=d<1.7;
+        if(!section.visible)continue;
         section.rotation.set((second?1:-1)*d*1.7,d*.8,d*(first?2.4:-2.1));
-        const base=first?-6:second?7:0;
+        const base=first?-6:4;
         section.position.set(base,4,0).sub(pivot.set(base,4,0).applyEuler(section.rotation));
         section.position.x+=d*base;
         section.position.z+=d*(first?-7:9);
         section.position.y+=d*(12-15*d);
       }
+      if(elapsed>0){
+        // Water folds in from bow to stern as the deck disappears.
+        for(let i=0;i<3;i++){
+          pivot.set(i*9-9,1.4,0).applyQuaternion(b.quaternion).multiplyScalar(scale).add(b.position);
+          foam.impact(pivot,t,elapsed-(.6+1.33*i),index*7+i,(i===2?4.6:3.1)*scale,water,add,state.night);
+        }
+      }
       for(const event of target.bursts){
+        if(event.landed)continue;
         const {age:d,piece}=event;
-        if(d>2.7)continue;
+        // Sample the same instant for flight and impact, even when a
+        // frame spans multiple hits. Snapshot the deck, not the wreck.
+        const next=approach({...target,age:age-d},index,t-d,state);
+        const dest=sample(next.x,next.z,t-d,scale,next.angle);
         const axis=piece===0?-5:piece===1?6:0;
-        const px=x+rx*axis*scale,pz=z+rz*axis*scale,py=buoy.y+3.5*scale;
-        if(d<0){
-          // Lead the deck through the swell to its position at impact. — GPT-6.3 Astra
-          const next=approach({...target,age:age-d},index,t-d,state);
-          const dest=sample(next.x,next.z,t-d,scale,next.angle);
-          launch(event,{x:next.x+rx*axis*scale,y:dest.y+3.5*scale,z:next.z+rz*axis*scale},flying++,add);
-          continue;
-        }
-        const power=piece===2?1.68:.96;
-        flare(burst++,px,py,pz,d,power);
-        const seed=target.generation*3+piece+index*7;
-        plumes.show(px,py,pz,scale*power,d,seed,state.tier);
-        // A second flare races through the other end of the wreck.
-        // Leave ash and rigging in the air after the keel goes down. — GPT-6.3 Astra
-        if(piece===2&&d>.21){
-          plumes.show(px+rx*7*scale,py+4*scale,pz+rz*7*scale,scale*1.2,d-.21,seed+.42,state.tier);
-        }
-        scatter(add,px,py,pz,scale*power,d);
-        if(state.fireLight<power-d*.67){state.fireX=cx;state.fireLight=power-d*.67;}
-        if(d<1.87)for(let i=0;i<(piece===2?78:24)&&debris.count<420;i++){
-          const a=i*2.39996+piece,r=d*(7+i*7%17)*power;
-          chip.position.set(px+Math.cos(a)*r,py+d*(6+i*17%23-17*d),pz+Math.sin(a)*r);
-          chip.rotation.set(a+d*3,d*(i%8+1),d*5+a);
-          chip.scale.set(.12+i%4*.067,.21,1+i%11*.16);
-          chip.updateMatrix();debris.setMatrixAt(debris.count++,chip.matrix);
-        }
+        const rx=Math.cos(next.angle),rz=-Math.sin(next.angle);
+        const point={x:next.x+rx*axis*scale,y:dest.y+3.5*scale,z:next.z+rz*axis*scale};
+        if(d<0)launch(event,point,flying++,add);
+        else game.strike(event,{...point,rx,rz,scale,seed:target.generation*3+piece+index*7});
+      }
+    }
+    // The blast lives in the world, even after that lane is empty or
+    // a new ship has arrived. Only its own age drives the fire and ash.
+    for(const blast of s.explosions){
+      const {x:px,y:py,z:pz,age:d,scale,seed,rx,rz,piece}=blast;
+      if(piece===2)plumes.smoke(blast,state.tier);
+      const delay=.21;
+      if(d>=blastSeconds+delay)continue;
+      const power=piece===2?1.68:.96;
+      flare(burst++,px,py,pz,d,power);
+      plumes.show(px,py,pz,scale*power,d,seed,state.tier);
+      // A second flare races through the other end of the wreck.
+      if(piece===2&&d>delay){
+        plumes.show(px+rx*7*scale,py+4*scale,pz+rz*7*scale,scale*1.2,d-delay,seed+.42,state.tier);
+      }
+      if(d<1.79)scatter(add,px,py,pz,scale*power,d);
+      if(state.fireLight<power-d*.67){
+        screen.set(px,py,pz).project(camera);
+        if(screen.z<1){state.fireX=.5+.5*screen.x;state.fireLight=power-d*.67;}
+      }
+      if(d<1.87)for(let i=0;i<(piece===2?78:24)&&debris.count<420;i++){
+        const a=i*2.39996+piece,r=d*(7+i*7%17)*power;
+        chip.position.set(px+Math.cos(a)*r,py+d*(6+i*17%23-17*d),pz+Math.sin(a)*r);
+        chip.rotation.set(a+d*3,d*(i%8+1),d*5+a);
+        chip.scale.set(.12+i%4*.067,.21,1+i%11*.16);
+        chip.updateMatrix();debris.setMatrixAt(debris.count++,chip.matrix);
       }
     }
     for(const shot of s.splashes){

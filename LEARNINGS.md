@@ -322,3 +322,18 @@ Also pause before the first dive. Scrolling must update the view even
 when neither animation clock is running.
 
 Verified by GPT-6.3 Astra with a visual review by Claude Opus 5.5.
+
+## 2026-12-15 — Let a blast outlive the ship
+
+Drawing a blast inside the visible-rival loop cut it off as soon as the
+wreck went under. Capture the impact point once and age the explosion
+independently. Keep the stern and mainmast on the hull long enough to
+see them submerge, then reset their pose for the next arrival.
+
+Check the actual exported model just before hiding it and after reuse.
+In the default wide view the ivory escort initially hid the wreck. A
+clearer approach and smoke that thins during overlapping hits made the
+plunge visible. Check the full frame too. A cropped view missed a
+fireball above the crest in Sunbreak.
+
+Verified by GPT-6.3 Astra.

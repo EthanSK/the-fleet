@@ -1,10 +1,21 @@
-// A continuous encounter. Each hit knocks a piece off the model, and
-// another ship takes its place after the wreck sinks. — GPT-6.3 Astra
+// Another rival can arrive before the last smoke has cleared. — GPT-6.3 Astra
+export const blastSeconds=2.56;
+export const sinkSeconds=5.25;
+export const smokeSeconds=7.6;
+
 export function encounter() {
   const targets=[0,-1,-1,1,1].map((side,i)=>({
     side,lane:i?(i-1)%2:0,phase:'waiting',age:0,hits:0,bursts:[],generation:0
   }));
-  const splashes=[];
+  const splashes=[],explosions=[];
+  // Spawn a separate explosion at the impact point. No live hull reference
+  // survives in it, even when the same ship model sails back into view.
+  // Found and fixed by GPT-6.3 Astra.
+  function strike(shot,point){
+    if(shot.landed||shot.age<0)return;
+    shot.landed=true;
+    explosions.push({...point,age:shot.age,piece:shot.piece});
+  }
   let view=0,pan=0,score=0,clock=0;
   function enter(t){
     t.hits=t.age=0;t.phase='approach';t.bursts.length=0;
@@ -38,20 +49,24 @@ export function encounter() {
     for(let i=splashes.length-1;i>=0;i--){
       if((splashes[i].age+=dt)>1.88)splashes.splice(i,1);
     }
+    for(let i=explosions.length-1;i>=0;i--){
+      const e=explosions[i];
+      if((e.age+=dt)>=(e.piece===2?smokeSeconds:blastSeconds))explosions.splice(i,1);
+    }
     for(const t of targets){
       t.age+=dt;
       if(t.phase==='waiting'&&!t.side&&clock>=12)enter(t);
       if(t.phase==='sunk'&&t.age>.4+.36*t.lane){t.generation++;enter(t);}
       for(const event of t.bursts)event.age+=dt;
       if(t.phase==='flight'&&t.bursts.at(-1).age>=0){
-        t.phase='burning';score++;
+        t.phase='sinking';score++;
       }
-      if(t.phase==='burning'&&t.bursts.at(-1).age>2.3){t.age=0;t.phase='sunk';}
+      if(t.phase==='sinking'&&t.bursts.at(-1).age>=sinkSeconds){t.age=0;t.phase='sunk';}
     }
-    return {pan,view:side(),score,targets,splashes,round:Math.floor(score/5)+1};
+    return {pan,view:side(),score,targets,splashes,explosions,round:Math.floor(score/5)+1};
   }
   function splash(origin,at,duration,side){
     splashes.push({origin,...at,duration,age:-duration,side});
   }
-  return {look,turn:delta=>look(view+delta),fire,splash,tick};
+  return {look,turn:delta=>look(view+delta),fire,splash,strike,tick};
 }
