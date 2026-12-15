@@ -59,6 +59,7 @@ header nav { min-height: 86px; }
 }
 .hero.sailing .flagship { opacity:0; }
 .hero.sailing { touch-action: pan-y pinch-zoom; }
+body:not(.paused) .hero.sailing .deck { touch-action: pan-y; }
 .hero-copy {
   padding: clamp(52px, 4.45vw, 80px) 0 clamp(134px, 12.85vw, 226px);
   width: max-content; max-width: 100%;

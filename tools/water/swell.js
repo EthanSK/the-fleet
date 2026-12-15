@@ -96,3 +96,13 @@ export function framing(width, height, playing){
   if(width<=760 || (playing&&height<=480&&width>height))return 0;
   return width<=975?(playing?.22:.20):.17;
 }
+
+// Make room for the stern as the lens closes in, while keeping the
+// formation and orbit fixed. Both cameras use the same framing. — GPT-6.3 Astra
+export function frameShip(camera,f,w,h){
+  f.formation=framing(w,h,f.battle);
+  const close=Math.max(0,Math.min(1,(f.zoom-1)/1.1));
+  f.offset=f.formation*(1-.65*close*close*(3-2*close));
+  camera.zoom=f.zoom;
+  camera.setViewOffset(w,h,-f.offset*w,0,w,h);
+}

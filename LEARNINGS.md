@@ -293,3 +293,17 @@ when turning back halfway. Check a partially scrolled phone layout too.
 A few exposed pixels under the jetty need a shorter reflection fade.
 
 Verified by GPT-6.3 Astra.
+
+## 2026-12-15 — Check where the waves touch the glass
+
+A smooth fade can hide missing triangles. At 10 pixels of scroll, High
+Seas missed 90,997 contacts over 120 frames at 1,936 columns. The waves
+can move sideways out of view. Extending the near grid and applying the
+same projection to both ends of each crossing reduced that count to zero.
+
+Check the actual GPU cross section and the visible image separately.
+Try the first pixel of a scroll, a full dive, zoom and a turn on wide
+and narrow screens. A subpixel dive can have complete geometry without
+any pixel becoming fully transparent.
+
+Verified by GPT-6.3 Astra.

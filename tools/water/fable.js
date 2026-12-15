@@ -46,7 +46,7 @@ export function fable(_storm, foam) {
   const gloomOf = f => min(1, max(0, (f.night ?? 0) * 1.2));
 
   return {
-    skyPlane, sea,
+    skyPlane, sea, water:water.mesh,
     resize(renderer, tier) {
       renderer.getDrawingBufferSize(uniforms.screen.value);
       water.setTier(tier);
@@ -101,7 +101,7 @@ export function fable(_storm, foam) {
       if (muzzle) uniforms.flare.value.set(muzzle.x, muzzle.y, muzzle.z, glow ?? 0);
       else uniforms.flare.value.w = 0;
       uniforms.drift.value.set(4 * t, .51 * t);
-      uniforms.cameraPlane.value.set(cos(az), sin(az), width / distance, distance);
+      uniforms.cameraPlane.value.set(cos(az), sin(az), width / distance / (f.zoom ?? 1), distance);
       uniforms.frame.value.set(offset, az, horizon, 0);
       // Shade the sky only above the lowest line a trough can reveal.
       uniforms.cut.value = min(.6, max(-1, 2 * (min(.9, horizon) - .16) - 1));

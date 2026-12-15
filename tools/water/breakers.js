@@ -3,6 +3,7 @@ import {
   DataTexture, DoubleSide, LinearFilter, Mesh, PlaneGeometry, RepeatWrapping,
   ShaderMaterial, Vector2, Vector4, Texture
 } from 'three';
+import { foreground, projectSea } from './cutaway.js';
 import { landfall, stormFront } from './weather.js';
 import { paint } from './lens.js';
 import { trains } from './swell.js';
@@ -113,17 +114,16 @@ export function breakers(storm,cells) {
   const water=new ShaderMaterial({
     uniforms,side:DoubleSide,
     vertexShader:`
+      ${projectSea}
+      ${foreground}
       uniform vec2 shore;
       uniform vec4 trains[${trains.length}],cameraPlane,frame;
       uniform float time;
       varying vec3 world,normalSea;
       varying float foam,fold;
       void main(){
-        float depth=1.5+1000.*uv.y/(1.+22.*(1.-uv.y));
-        vec2 right=cameraPlane.xy;
-        vec2 back=vec2(-right.y,right.x);
-        float across=((uv.x-.5)*1.52-frame.x)*cameraPlane.z*depth;
-        vec2 p=cameraPosition.xz+right*across-back*depth;
+        float depth;
+        vec2 p=waveGrid(cameraPlane,frame.x,depth);
         vec2 grad=vec2(0.);
         vec2 drift=vec2(0.);
         vec3 derivative=vec3(1.,0.,1.);
@@ -155,13 +155,14 @@ export function breakers(storm,cells) {
         world.xz+=drift*smoothstep(1.09,2.42,length(world.xz*vec2(.087,.19)));
         fold=1.-jacobian;
         foam=length(grad)+max(0.,y)*.042;
-        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+        gl_Position=projectSea(world);
       }`,
     fragmentShader:`
       uniform sampler2D sky,noise,cells;
       uniform float time,night,impact,sun,polar;
       uniform vec4 frame,burn,squad[7],vortices;
       uniform vec2 screen;
+      varying float toGlass;
       varying vec3 world,normalSea;
       varying float foam,fold;
 
@@ -172,6 +173,7 @@ export function breakers(storm,cells) {
         return a*.5025;
       }
       void main(){
+        if(toGlass<0.)discard;
         vec2 uv=gl_FragCoord.xy/screen;
         vec3 eye=cameraPosition-world;
         float dist=length(eye);
@@ -301,7 +303,7 @@ export function breakers(storm,cells) {
   sea.frustumCulled=false;
   let current=0;
   return {
-    sea,skyPlane,
+    sea,skyPlane,water:sea,
     resize(renderer,tier) {
       renderer.getDrawingBufferSize(uniforms.screen.value);
       if(current!==tier){
@@ -325,7 +327,7 @@ export function breakers(storm,cells) {
       uniforms.night.value=night;
       uniforms.impact.value=impact;
       uniforms.burn.value.set(fireX,fireLight,0,0);
-      uniforms.cameraPlane.value.set(Math.cos(az),Math.sin(az),width/distance,distance);
+      uniforms.cameraPlane.value.set(Math.cos(az),Math.sin(az),width/distance/(frame.zoom??1),distance);
       uniforms.frame.value.set(offset,az,Math.min(.9,horizon),Math.min(.95,width/53));
       uniforms.sun.value=.735+offset*.54+.113*Math.sin(az+.93);
     }

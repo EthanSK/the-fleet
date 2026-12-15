@@ -19,7 +19,7 @@ import { helm, connectHelm } from './helm.js';
 import { harbourView } from './island.js';
 import { rivals } from './rivals.js';
 import { detail, pixelRatio } from './quality.js';
-import { chase, trim, framing, viewHeight, surface } from './swell.js';
+import { chase, trim, frameShip, viewHeight } from './swell.js';
 
 const loader=new GLTFLoader();
 let marine;
@@ -159,8 +159,7 @@ export function createOcean(canvas,context,storm,selection,refresh) {
       f.tier=lod.tier;
       battle.prepare(f);
       if(sceneName==='tempest'){
-        tempest.draw(time,f);
-        edge.advance(time,w,h,f,tempest.camera,tempest.height);
+        tempest.draw(time,f,edge);
         film.waterline(edge.mesh,tempest.camera);
         return;
       }
@@ -183,15 +182,15 @@ export function createOcean(canvas,context,storm,selection,refresh) {
       const worldHeight=viewHeight(aspect,f.compact);
       f.distance=worldHeight/(2*Math.tan(Math.PI*camera.fov/360));
       f.width=worldHeight*aspect;
-      f.offset=framing(w,h,full);
       const eye=chase(time,pan,f.distance,swell.y,polar);
       f.az=eye.az;
       camera.position.set(eye.x,eye.eye,eye.z);
       camera.lookAt(0,eye.centre,0);
-      camera.setViewOffset(w,h,-f.offset*w,0,w,h);
+      frameShip(camera,f,w,h);
       camera.updateMatrixWorld();
       f.horizon=.5+(eye.eye-eye.centre)/worldHeight;
       harbourView(camera,f,boat);
+      f.horizon=.5+(f.horizon-.5)*f.zoom;
       camera.updateMatrixWorld();
 
       // Keep the time of day in High Seas when comparing it with
@@ -213,9 +212,9 @@ export function createOcean(canvas,context,storm,selection,refresh) {
       if(air.mesh.visible)air.advance(time,boat,f);
       if(f.cove.wash>0)wash.advance(time,boat,f,sea.height);
       battle.advance(time,f,camera,boat,air.add);
-      air.flush(pixels*f.distance/worldHeight);
+      air.flush(pixels*camera.zoom*f.distance/worldHeight);
       sea.advance(time,f);
-      edge.advance(time,w,h,f,camera,surface);
+      edge.advance(renderer,w,h,f,camera,sea.water);
       film.draw(scene,camera,edge.mesh);
     }
   };

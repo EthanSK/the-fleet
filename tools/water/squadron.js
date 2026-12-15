@@ -133,6 +133,7 @@ export function squadron(image,deck){
   group.add(shield,pixels,flash);
   const btn=deck.querySelector('[data-shield]');
   const hint=deck.querySelector('.hint');
+  const sailingTip=hint.textContent;
   const choices=Array.from(deck.querySelectorAll('[data-friend]'));
   const bearing=new Vector3(),interception=new Vector3();
   for(const [index,button] of choices.entries()){
@@ -193,14 +194,14 @@ export function squadron(image,deck){
       const sc=v.scale.x;
       point.copy(v.position);point.y+=6*sc;point.project(camera);
       if(point.z>1||point.z<0)continue;
-      const size=sc/(f.width*(v.position.distanceTo(camera.position)/f.distance));
+      const size=camera.zoom*sc/(f.width*(v.position.distanceTo(camera.position)/f.distance));
       hits.push({model:v,x:.5+.5*point.x,y:.5-.5*point.y,w:9.8*size,h:8.3*size*camera.aspect,friend:i,depth:point.z});
     }
     const foe=hits.find(h=>h.target&&h.x>.1&&h.x<.97&&h.y<.86);
     const {active:power,protecting,missile,impact}=control.tick(f.dt,foe?.source);
     const incoming=missile?.dest===active;
     const label=['Flagship','Teal escort','Ivory escort'];
-    let advice=since<1.4?label[active]+' selected':'Drag to look · Click red sails to fire';
+    let advice=since<1.4?label[active]+' selected':sailingTip;
     if(missile&&protecting!==missile.dest)advice=label[missile.dest]+' under fire · Shield';
     else if(impact?.block&&impact.age<1)advice='Intercepted';
     else if(power)advice=label[protecting]+' shielded';

@@ -3,7 +3,7 @@ import {
   DirectionalLight, FogExp2, HemisphereLight, PerspectiveCamera, PMREMGenerator, PointLight, Scene, Vector3
 } from 'three';
 import { flagship } from './flagship.js';
-import { framing, bearing, viewHeight } from './swell.js';
+import { frameShip, bearing, viewHeight } from './swell.js';
 import { gale } from './weather.js';
 import { stormWatch } from './tempest-crew.js';
 import { tempestPost } from './tempest-post.js';
@@ -178,14 +178,14 @@ export function createTempest(canvas, renderer, storm, battle, cells) {
   }
 
   return {
-    resize,camera,height:sea.height,
+    resize,camera,
     suspend() {
       post.release();
       primed = framed = false;
       heave.v = pitch.v = roll.v = slamPulse = slamCool = 0;
       spray.clear();
     },
-    draw(time, f) {
+    draw(time, f, edge) {
       if (battle.group.parent !== scene) scene.add(battle.group);
       if (envDirty) bake();
       const t = time, dt = f.dt;
@@ -215,8 +215,7 @@ export function createTempest(canvas, renderer, storm, battle, cells) {
       const worldHeight = viewHeight(aspect, f.compact);
       f.distance = worldHeight / (2 * tan(PI * camera.fov / 360));
       f.width = worldHeight * aspect;
-      f.offset = framing(w, h, f.battle);
-      camera.setViewOffset(w, h, -f.offset * w, 0, w, h);
+      frameShip(camera, f, w, h);
       f.az = bearing(f.pan);
       const cx = -sin(f.az) * f.distance, cz = cos(f.az) * f.distance;
       const look = boat.position.y + 4.3;
@@ -254,7 +253,7 @@ export function createTempest(canvas, renderer, storm, battle, cells) {
           boat.localToWorld(at);
           sea.slam(at.x, at.z, t, .7 + .4 * slamNow);
         }
-        spray.spindrift(sea, t, camera.position, fx, fz, tan(PI * camera.fov / 360) * aspect * 1.1);
+        spray.spindrift(sea, t, camera.position, fx, fz, tan(PI * camera.fov / 360) / camera.zoom * aspect * 1.1);
         volleys(f.game);
       }
       if (!life && hasFauna()) life = distantBreach(scene, sea, spray);
@@ -301,6 +300,7 @@ export function createTempest(canvas, renderer, storm, battle, cells) {
       sea.uniforms.fireGlow.value.set(blaze.position.x, blaze.position.y, blaze.position.z, glow);
       watch.lamps.forEach((p, i) => sea.uniforms.lampPos.value[i].copy(p).applyMatrix4(boat.matrixWorld));
 
+      edge.advance(renderer,w,h,f,camera,sea.mesh);
       post.render(scene, camera, {exposure: .91 * (1 + .095 * weather.flash), bloom: .40, vignette: .31});
     }
   };

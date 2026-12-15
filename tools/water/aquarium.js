@@ -9,7 +9,6 @@ import { canyon } from './canyon.js';
 import { seabed } from './seabed.js';
 import { shoals } from './shoals.js';
 import { cruise, divePointer, driftJelly } from './swimming.js';
-import { contact, meniscus, waterglass } from './cutaway.js';
 import { lens, paint } from './lens.js';
 import { detail, pixelRatio } from './quality.js';
 
@@ -18,16 +17,14 @@ const {cos,sin,PI}=Math;
 // Looking up through ripples: rays spread from moving patches of light.
 // The sky above the reef dims as the reader descends past each school. — GPT-6.3 Astra
 function shafts(scene){
-  const uniforms={clock:{value:0},depth:{value:0},aspect:{value:1},polar:{value:0},
-    glass:{value:waterglass},contact:{value:contact},viewport:{value:1}};
+  const uniforms={clock:{value:0},depth:{value:0},aspect:{value:1},polar:{value:0}};
   const light=new Mesh(new PlaneGeometry(2,2),new ShaderMaterial({
     depthWrite:false,uniforms,
     vertexShader:`
       varying vec2 v;
       void main(){ v=uv; gl_Position=vec4(position.xy,1.,1.); }`,
     fragmentShader:`
-      uniform float clock,depth,aspect,polar,viewport;
-      ${meniscus}
+      uniform float clock,depth,aspect,polar;
       varying vec2 v;
       float hash(vec2 p){
         vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);
@@ -48,13 +45,6 @@ function shafts(scene){
       void main(){
         float t=clock*.25;
         vec2 p=vec2((v.x-.65)*aspect,1.-v.y);
-        // The light ceiling follows the moving contact on the aquarium
-        // glass. Its small waves converge away from the camera.
-        float edge=0.;
-        if(glass.z>1. && glass.w<1.){
-          edge=max(0.,1.-glass.w-profile(v.x)*glass.z/viewport);
-        }
-        float water=max(0.,p.y-edge);
         float d=depth+p.y;
         float sun=exp(-abs(p.x+.037*sin(.71*t))*2.4);
         float a=(p.x+.09*d)/(.38+d*.61);
@@ -66,7 +56,7 @@ function shafts(scene){
         vec3 rgb=mix(vec3(.003,.018,.054),vec3(.01,.245,.333),exp(-.67*d));
         rgb+=vec3(.009,.29,.315)*exp(-1.7*d)*(.36+sun);
         rgb+=vec3(.52,.91,.86)*(beam+.049*w)*exp(-d*1.03)*shade;
-        float cap=depth+mix(water,p.y*.67,.57);
+        float cap=depth+p.y*.81;
         if(cap<.49){
           vec2 q=vec2(p.x*2.39,.78)/(.084+cap);
           q.y+=.71*clouds(q*1.54+vec2(-t,.72*t));
@@ -78,7 +68,7 @@ function shafts(scene){
           rgb*=1.+(fold-.54)*veil*.82;
           rgb+=vec3(.59,.85,.82)*(.16+sun)*(.29*opening+.37*flash+.12)*veil;
         }
-        rgb+=vec3(.43,.58,.6)*sun*exp(-4.*(depth+water))*shade;
+        rgb+=vec3(.43,.58,.6)*sun*exp(-4.*d)*shade;
         rgb+=vec3(.012,.047,.059)*clouds(p*4.+vec2(t*.18,depth));
         rgb*=1.-.48*smoothstep(.21,1.47,abs(p.x));
         rgb=mix(rgb,rgb.bgr*vec3(.21,.79,1.)+vec3(.012,.024,.17),polar*.4);
@@ -132,7 +122,6 @@ export function createAquarium(canvas,context,assets,refresh) {
   const renderer=new WebGLRenderer({canvas,context,alpha:true});
   const film=lens(renderer,true);
   const shelf=document.querySelector('.shelf');
-  const deck=document.querySelector('[data-water]');
   const polarChoice=document.querySelector('[data-sea="northern-lights"]');
   const deepPolar=new URL(location.href).searchParams.get('sea')==='northern-lights';
   const camera=new PerspectiveCamera(46,1,.1,150),scene=new Scene();
@@ -209,7 +198,7 @@ export function createAquarium(canvas,context,assets,refresh) {
       renderer.setSize(Math.round(w*r),Math.round(h*r),false);
       film.resize(lod.tier);
       camera.aspect=w/h;camera.updateProjectionMatrix();
-      rays.viewport.value=h;rays.aspect.value=camera.aspect;flecks.size.value=h*r;
+      rays.aspect.value=camera.aspect;flecks.size.value=h*r;
       resize=false;dirty=true;
     }
     if(dirty){
@@ -217,7 +206,6 @@ export function createAquarium(canvas,context,assets,refresh) {
       const {top}=bounds,g=gap.getBoundingClientRect();
       offset=Math.max(0,bounds.top-ocean.getBoundingClientRect().top)/h;
       const end=shelf.getBoundingClientRect();
-      film.depth(h,deck.getBoundingClientRect().bottom-top);
       midway=(g.top+.46*g.height-top)/h;
       last=end.height?(end.top+.53*end.height-top)/h:4;
       dirty=false;

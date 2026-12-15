@@ -1,4 +1,5 @@
 import { DoubleSide, Mesh, PlaneGeometry, ShaderMaterial } from 'three';
+import { foreground, projectSea } from './cutaway.js';
 import { paint } from './lens.js';
 import { trains } from './swell.js';
 import { air } from './fable-air.js';
@@ -10,16 +11,15 @@ const count = trains.length;
 // Only waves finer than the mesh can carry are let go with distance, and
 // they return as light in the fragment stage. — Claude Fable 5.2
 const vertexShader = `
+  ${projectSea}
+  ${foreground}
   uniform vec4 trains[${count}], cameraPlane, frame, shore;
   uniform float time, span;
   varying vec3 world;
   varying vec2 src;
   void main() {
-    float depth = 1.5 + 1000. * uv.y / (1. + 22. * (1. - uv.y));
-    vec2 right = cameraPlane.xy;
-    vec2 back = vec2(-right.y, right.x);
-    float across = ((uv.x - .5) * 1.52 - frame.x) * cameraPlane.z * depth;
-    vec2 p = cameraPosition.xz + right * across - back * depth;
+    float depth;
+    vec2 p=waveGrid(cameraPlane,frame.x,depth);
     // Metres between rows of the mesh at this range. A train is carried
     // while it spans at least five rows and is gone below two and a half.
     float rows = (22. * depth + 1000.) * (22. * depth + 1000.) / span;
@@ -40,7 +40,7 @@ const vertexShader = `
     push*=shelter;
     world.xz += push * smoothstep(1.09, 2.42, length(p * vec2(.087, .19)));
     src = p;
-    gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.);
+    gl_Position=projectSea(world);
   }`;
 
 const fragmentShader = `
@@ -48,10 +48,12 @@ const fragmentShader = `
   uniform vec4 trains[${count}], squad[7], spouts[4], burn, flare;
   uniform vec2 screen, drift;
   uniform float impact, gust;
+  varying float toGlass;
   varying vec3 world;
   varying vec2 src;
   ${air}
   void main() {
+    if(toGlass<0.)discard;
     vec3 eye = cameraPosition - world;
     float dist = length(eye);
     eye /= dist;

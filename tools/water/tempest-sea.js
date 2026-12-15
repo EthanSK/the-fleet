@@ -1,5 +1,6 @@
 // tempest.js samples its head seas here to keep ship motion and breakaway sections aligned with the rendered waves. — GPT-6.3 Astra
 import { DoubleSide, Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
+import { projectSea } from './cutaway.js';
 import { SKY, hash } from './tempest-sky.js';
 
 const {sin, cos, sqrt, atan2, min, PI, hypot, tan} = Math;
@@ -26,6 +27,7 @@ const RIPPLES = [
 const GRIDS = [[300, 380], [210, 270], [150, 190]];
 
 const vertexShader = `
+  ${projectSea}
 uniform vec4 wA[12];
 uniform vec4 wB[12];
 uniform vec2 shore;
@@ -57,7 +59,7 @@ void main() {
   p=mix(vec3(x0.x,0.,x0.y),p,mix(.045,1.,smoothstep(30.,62.,distance(x0,shore))));
   vWorld = p;
   vX0 = x0;
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  gl_Position=projectSea(p);
 }`;
 
 const fragmentShader = SKY + `
@@ -76,11 +78,13 @@ uniform vec3 lampPos[3];
 uniform vec3 lampColor;
 uniform vec4 fireGlow;
 uniform vec3 ambient;
+varying float toGlass;
 varying vec3 vWorld;
 varying vec2 vX0;
 
 float sqr(float x) { return x * x; }
 void main() {
+  if(toGlass<0.)discard;
   vec3 V = cameraPosition - vWorld;
   float dist = length(V);
   V /= dist;
@@ -304,7 +308,7 @@ export function tempestSea(shared) {
     phasesAt(t);
     locate(x, z, n);
     // The horizontal solve is finished. The last pass only needs the
-    // vertical component, including when sampling every column of glass.
+    // vertical component for buoyancy.
     let y = 0;
     for (let i = 0; i < n; i++) {
       const w = waves[i];
@@ -369,7 +373,7 @@ export function tempestSea(shared) {
       camera.getWorldDirection(view);
       const l = hypot(view.x, view.z) || 1;
       uniforms.gridFwd.value.set(view.x / l, view.z / l);
-      uniforms.gridSpread.value = tan(camera.fov * PI / 360) * aspect * (1.18 + 2 * pose.offset) + .15;
+      uniforms.gridSpread.value = tan(camera.fov * PI / 360) / camera.zoom * aspect * (1.18 + 2 * pose.offset) + .15;
       for (const [i, p] of uniforms.squad.value.entries()) {
         const hull=pose.hulls[i];
         if(hull) p.set(hull.position.x,hull.position.z,hull.scale.x,hull.rotation.y);

@@ -15,7 +15,8 @@ import { animal, installFauna } from './fauna.js';
 import { animated } from './garden.js';
 import { lineOfSight, masked, marker } from './sight.js';
 import { firelight } from './fire.js';
-import { cutaway, shoreline, waterglass } from './cutaway.js';
+import { cutaway, glassDistance } from './cutaway.js';
+import { breakers } from './breakers.js';
 import { tempestSea } from './tempest-sea.js';
 import { driftJelly } from './swimming.js';
 import { crossing, harbour, harbourView } from './island.js';
@@ -24,7 +25,7 @@ import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { installGarden,fromReef } from './garden.js';
 import { detail } from './quality.js';
-import { chase, framing, height, trim } from './swell.js';
+import { chase, frameShip, framing, height, trim } from './swell.js';
 import { encounter } from './encounter.js';
 import { helm, connectHelm } from './helm.js';
 
@@ -887,27 +888,49 @@ test('The wreck sits on a seabed reaching the lens, even in portrait',async()=>{
   }
 });
 
-test('The glass cuts the same moving Tempest swell in both views and stays inside their overlap',()=>{
-  const sea=tempestSea({}),camera=new PerspectiveCamera(46,1.8,.1,350);
-  camera.position.set(38,17,14);
-  camera.lookAt(0,2,0);
-  const pane=new Uint8Array(192);
-  const frame={cove:{x:-61,z:-68},offset:.17,distance:41};
-  const sample=t=>{
-    shoreline(pane,camera,sea.height,t,frame);
-    assert.ok(pane.every(v=>v>24&&v<232));
-    return pane.slice();
-  };
-  const start=sample(0);
-  assert.ok(Math.max(...start)-Math.min(...start)>20);
-  assert.notDeepEqual(sample(1),start);
-  assert.deepEqual(sample(0),start);
-  camera.lookAt(-4,0,19);
-  assert.notDeepEqual(sample(0),start);
-  shoreline(pane,camera,()=>0,0,frame);
-  assert.equal(new Set(pane).size,1);
-  camera.aspect=.44;
-  for(let t=0;t<24;t+=.7)sample(t);
+test('The vertical glass meets sea level in the overlap at any bearing and pinch scale',()=>{
+  const camera=new PerspectiveCamera(42,1,.5,4000);
+  for(const [w,h] of [[390,365],[920,580],[2000,1100]]){
+    for(const zoom of [.68,1,2.1]){
+      frameShip(camera,{zoom},w,h);
+      for(const bearing of [-2.6,-.12,1.03]){
+        camera.position.set(48*Math.sin(bearing),13,48*Math.cos(bearing));
+        camera.lookAt(0,4,0);
+        camera.updateMatrixWorld();
+        for(const band of [.011,.21,.31]){
+          const distance=glassDistance(camera,band);
+          const atGlass=camera.position.clone().multiplyScalar(1-distance/48);
+          atGlass.y=0;
+          atGlass.project(camera);
+          assert.ok(Math.abs(atGlass.y+1-band)<1e-6);
+        }
+      }
+    }
+  }
+});
+
+test('Zoom frames the flagship without moving ships or changing the firing lanes',()=>{
+  const camera=new PerspectiveCamera(42,1,.5,4000);
+  camera.position.set(40,9,17);
+  camera.lookAt(0,4,0);
+  camera.updateMatrixWorld();
+  const origin=camera.position.clone(),stern=new Vector3(0,4,0),lens=[];
+  const target={generation:1,age:4,side:-1,lane:1,phase:'flight'};
+  let other;
+  for(const zoom of [1,2.1,.68,1]){
+    const f={distance:44,width:66,zoom};
+    frameShip(camera,f,1280,800);
+    assert.deepEqual(camera.position,origin);
+    const place=approach(target,1,2,f);
+    other??=place;
+    assert.deepEqual(place,other);
+    const centre=stern.clone().project(camera);
+    assert.ok(Math.abs(centre.x-f.offset*2)<1e-6);
+    const scale=stern.clone().add(new Vector3(0,1,0)).project(camera).y-centre.y;
+    lens.push(scale);
+    assert.ok(Math.abs(scale-zoom*lens[0])<1e-6);
+    if(zoom>1)assert.ok(f.offset<f.formation);
+  }
 });
 
 test('The Blender bell closes ahead of its rim, propels the jelly, then the filaments trail',async()=>{
@@ -994,33 +1017,140 @@ test('Docking clears the flagship sails on the way in, on both drag stops and on
   }
 });
 
-test('Partial dives reuse a narrow reflection buffer and never copy while pinned or at the top',t=>{
+test('Each sea cuts its own live triangles, uniforms and detail tier only during a dive',t=>{
   fixture(t);
   const camera=new PerspectiveCamera(46,1.8,.1,350),edge=cutaway();
   camera.position.set(38,17,14);
   camera.lookAt(0,2,0);
-  const frame={cove:{x:-61,z:-68},offset:.17,distance:41};
-  const copies=[];
+  const copies=[],targets=[],slices=[];
   const renderer={
     getDrawingBufferSize:v=>v.set(2880,1800),
-    copyFramebufferToTexture:tex=>copies.push(tex)
+    copyFramebufferToTexture:tex=>copies.push(tex),
+    setRenderTarget:target=>targets.push(target),
+    render:(slice,view)=>{
+      assert.equal(view,camera);
+      assert.equal(targets.at(-1).height,1);
+      assert.equal(targets.at(-1).width,2880);
+      slices.push(slice);
+    }
   };
-  function scroll(y,pinned=false){
+  const storm=tempestSea({});
+  function scroll(y,pinned=false,water=storm.mesh){
     window.scrollY=y;
-    edge.advance(0,1440,900,{...frame,battle:pinned},camera,()=>0);
-    if(edge.mesh.visible)edge.mesh.onBeforeRender(renderer);
+    edge.advance(renderer,1440,900,{battle:pinned,distance:42},camera,water);
+    const pane=water.material.uniforms.pane;
+    if(edge.mesh.visible){
+      const slice=slices.at(-1);
+      assert.equal(targets.at(-1),null);
+      assert.equal(slice.geometry,water.geometry);
+      assert.equal(slice.material.vertexShader,water.material.vertexShader);
+      assert.equal(slice.material.defines.GLASS_SLICE,1);
+      for(const [key,slot] of Object.entries(water.material.uniforms)){
+        assert.equal(slice.material.uniforms[key],slot);
+      }
+      edge.mesh.onBeforeRender(renderer);
+    }
+    return pane.value.x*900;
   }
-  scroll(0);scroll(340,true);
+  assert.equal(scroll(0),0);
+  assert.equal(scroll(340,true),0);
   assert.equal(copies.length,0);
-  scroll(18);
-  assert.ok(waterglass.z>0&&waterglass.z<212);
-  scroll(310);
-  assert.equal(waterglass.z,212);
-  assert.equal(copies.length,2);
+  assert.equal(slices.length,0);
+  const depth=scroll(18);
+  assert.ok(depth>0&&depth<212);
+  const first=slices[0].geometry;
+  storm.setTier(2);
+  assert.equal(scroll(310),212);
+  assert.notEqual(slices[1].geometry,first);
+  assert.equal(slices[0],slices[1]);
   assert.equal(copies[0],copies[1]);
   assert.equal(copies[0].image.width,2880);
-  assert.ok(copies[0].image.height>=2*(.89*212+64));
-  assert.ok(copies[0].image.height<1800*.3);
-  scroll(0);
-  assert.equal(waterglass.z,0);
+  assert.ok(copies[0].image.height>=2*(212+57));
+  assert.ok(copies[0].image.height<=1800*.3);
+  scroll(301,false,fable(null,{}).water);
+  scroll(301,false,breakers(null,{}).water);
+  assert.equal(new Set(slices).size,3);
+  assert.equal(new Set(copies).size,1);
+  assert.equal(scroll(0),0);
+  assert.equal(copies.length,4);
+});
+
+test('Only pinching the deck zooms. Scrolling, site controls and browser shortcuts stay free',t=>{
+  fixture(t);
+  const deck=Object.assign(new EventTarget(),{getBoundingClientRect:()=>({width:900})});
+  const h=helm();
+  connectHelm(deck,h,()=>assert.fail('unintended camera drag'));
+  const send=(type,props={})=>deck.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),props));
+  const zoom=()=>h.sample(0).zoom;
+  assert.equal(send('wheel',{deltaY:200}),true);
+  assert.equal(zoom(),1);
+  assert.equal(send('wheel',{deltaY:-50,ctrlKey:true}),false);
+  assert.ok(zoom()>1);
+  send('wheel',{deltaY:-2000,ctrlKey:true});
+  assert.equal(zoom(),2.1);
+  send('wheel',{deltaY:3000,ctrlKey:true});
+  assert.equal(zoom(),.68);
+  assert.equal(send('keydown',{key:'0',metaKey:true}),true);
+  assert.equal(zoom(),.68);
+  send('keydown',{key:'0'});
+  send('keydown',{key:'+',shiftKey:true});
+  assert.ok(zoom()>1);
+  send('keydown',{key:'-'});
+  assert.equal(zoom(),1);
+  send('gesturestart');
+  send('gesturechange',{scale:1.4});
+  send('wheel',{deltaY:-50,ctrlKey:true});
+  assert.equal(zoom(),1.4);
+  send('gesturechange',{scale:.82});
+  send('gestureend');
+  assert.ok(Math.abs(zoom()-.82)<1e-6);
+  deck.closest=()=>({});
+  assert.equal(send('wheel',{deltaY:80,ctrlKey:true}),true);
+  assert.equal(send('gesturestart'),true);
+  assert.ok(Math.abs(zoom()-.82)<1e-6);
+});
+
+test('Two fingers cancel the drag and suppress its click, even with overlapping Safari events',t=>{
+  fixture(t);
+  const deck=Object.assign(new EventTarget(),{getBoundingClientRect:()=>({width:900}),contains:v=>v===deck});
+  const h=helm();
+  connectHelm(deck,h,()=>assert.fail('a pinch must not turn the ship'));
+  const send=(type,props={})=>deck.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),props));
+  const touches=(...xs)=>({touches:xs.map(clientX=>({clientX,clientY:0,target:deck}))});
+  const primary={button:0,clientX:30,clientY:0,pointerId:1};
+  send('pointerdown',primary);
+  assert.equal(send('touchstart',touches(30)),true);
+  assert.equal(send('touchstart',touches(30,80)),false);
+  send('gesturestart');
+  send('touchmove',touches(20,100));
+  send('gesturechange',{scale:1.6});
+  assert.equal(h.sample(0).zoom,1.6);
+  send('touchmove',touches(10,40));
+  assert.equal(h.sample(0).zoom,.68);
+  send('touchend',touches(10));
+  send('gestureend');
+  send('pointermove',{...primary,clientX:100});
+  send('pointerup',primary);
+  assert.ok(h.dragged);
+  send('pointerdown',primary);
+  assert.ok(!h.dragged);
+});
+
+test('When the poster replaces the live ship, browser zoom resumes even mid-gesture',t=>{
+  fixture(t);
+  let still=false;
+  const deck=Object.assign(new EventTarget(),{
+    closest:selector=>still&&selector.includes('.hero:not(.sailing)')?{}:null
+  });
+  const h=helm();
+  connectHelm(deck,h,()=>assert.fail('the poster should stay still'));
+  const send=(type,props={})=>deck.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),props));
+  assert.equal(send('gesturestart'),false);
+  still=true;
+  assert.equal(send('gesturechange',{scale:1.4}),true);
+  assert.equal(send('wheel',{ctrlKey:true,deltaY:40}),true);
+  assert.equal(send('keydown',{key:'+'}),true);
+  still=false;
+  assert.equal(send('gesturechange',{scale:2}),true);
+  assert.equal(h.sample(1).zoom,1);
 });

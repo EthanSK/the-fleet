@@ -14,12 +14,12 @@ import { trim, bearing as direction, surface } from './swell.js';
 // the camera can orbit. A port ship used to pass right through the camera
 // when the viewer looked ahead. A given lane keeps its apparent offset.
 // — GPT-6.3 Astra
-export function approach(target,index,t,{distance,width,offset}){
+export function approach(target,index,t,{distance,width,offset,formation=offset}){
   const {lane,age,phase,side,generation}=target;
   const intro=phase==='approach'?Math.min(1,age/1.4):1;
   const bearing=direction(side),rx=Math.cos(bearing),rz=Math.sin(bearing);
   const slot=(lane?.334:-.348)*(side>0||(!side&&generation%2)?-1:1);
-  const slope=(slot+.031*Math.sin(t*.46+index))*Math.min(69,width*(1-2*offset))/distance;
+  const slope=(slot+.031*Math.sin(t*.46+index))*Math.min(69,width*(1-2*formation))/distance;
   const turn=slope*slope;
   // across = slope * (distance + far). Solve across² + far² = radius²
   // to leave space even for the mast and the last flying sections.
@@ -262,7 +262,7 @@ export function rivals(hero,image,engine,cells,island) {
       if(sinking<.58)state.hulls.push(b);
       screen.set(x,y+5*scale,z).project(camera);
       const cx=screen.x*.5+.5;
-      const size=scale/width/(1+far/distance);
+      const size=camera.zoom*scale/width/(1+far/distance);
       if((phase==='approach'||phase==='flight'||(phase==='burning'&&age<.8))&&screen.z<1&&screen.z>0)
         hits.push({index,generation:target.generation,model:b,source:{x,y,z},depth:screen.z,x:cx,y:.5-screen.y*.5,w:13*size,h:10*size*camera.aspect,target});
       // Detach actual geometry. The forward mast falls first, then the stern
