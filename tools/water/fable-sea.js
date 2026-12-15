@@ -48,12 +48,10 @@ const fragmentShader = `
   uniform vec4 trains[${count}], squad[7], spouts[4], burn, flare;
   uniform vec2 screen, drift;
   uniform float impact, gust;
-  varying float toGlass;
   varying vec3 world;
   varying vec2 src;
   ${air}
   void main() {
-    if(toGlass<0.)discard;
     vec3 eye = cameraPosition - world;
     float dist = length(eye);
     eye /= dist;

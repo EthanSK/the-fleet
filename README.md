@@ -901,8 +901,9 @@ Switching seas keeps the fleet and score in play. Copy the address to
 share that view.
 
 Drag to look around the flagship. Click a friendly ship or its matching
-number at the top to take command. Click the red sails as fast as you
-like. Three hits sink a ship. The first rival appears
+number at the top to take command. Click the water to fire there or the
+sky to fire farther out. Click as fast as you like. Three hits on the red
+sails sink a ship. The first rival appears
 ahead after 12 seconds of play. Look to port or starboard for an immediate
 encounter. Raise **Shield** on the ship under fire to intercept an incoming
 shot. The shield faces the attack.

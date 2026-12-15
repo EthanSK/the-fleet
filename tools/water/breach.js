@@ -36,7 +36,7 @@ function sheet(cells){
   const geometry=new PlaneGeometry(1,1,spokes,bands);
   geometry.attributes.position.setUsage(DynamicDrawUsage);
   const material=new ShaderMaterial({
-    uniforms:{cells:{value:cells},phase:{value:0},shade:{value:0},age:{value:0}},
+    uniforms:{cells:{value:cells},phase:{value:0},shade:{value:0},age:{value:0},burst:{value:0}},
     transparent:true,depthWrite:false,side:DoubleSide,forceSinglePass:true,
     vertexShader:`
       varying vec2 st;
@@ -48,7 +48,7 @@ function sheet(cells){
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
     fragmentShader:`
-      uniform float phase,shade,age;
+      uniform float phase,shade,age,burst;
       uniform sampler2D cells;
       varying vec2 st;
       void main(){
@@ -66,6 +66,15 @@ function sheet(cells){
         float alpha=veil*(.11+.89*lace)*smoothstep(0.,.09,age)*(1.-smoothstep(.32,1.,age));
         vec3 bright=mix(vec3(.99,.93,.81),vec3(.55,.83,.98),shade);
         vec3 foam=mix(vec3(.21,.48,.51),bright,clamp(.11+filaments*1.29,0.,1.));
+        if(burst>0.){
+          // Break the tall sheets into illuminated spray instead of
+          // stretching opaque triangles to the tips. — GPT-6.3 Astra
+          float spray=texture2D(cells,vec2(p.x*4.,st.y-age*2.6)+.023*c.gb).b;
+          float heat=exp(-age*9.)*(1.-st.y);
+          foam=mix(foam,vec3(1.,.85,.63),.35-.26*shade)+vec3(1.,.43,.13)*heat;
+          alpha*=smoothstep(.15,.55,spray*.44+filaments*.68-.21*st.y)*.68;
+          alpha*=.46+.54*smoothstep(.14,.77,c.r+.55*b.g-.32*st.y);
+        }
         gl_FragColor=vec4(foam,.83*alpha);
         ${paint}
       }`
@@ -87,8 +96,8 @@ export function wash(group,cells){
     for(let i=0;i<used;i++)pool[i].visible=false;
     used=0;
   }
-  function impact(hit,t,age,seed,size,water,add,night){
-    const duration=1.12+.42*sqrt(size);
+  function impact(hit,t,age,seed,size,water,add,night,blast=false){
+    const duration=blast?1.72:1.12+.42*sqrt(size);
     if(age<0||age>=duration)return;
     if(used===pool.length){
       const mesh=sheet(cells);
@@ -96,12 +105,16 @@ export function wash(group,cells){
       pool.push(mesh);
     }
     const mesh=pool[used++],position=mesh.geometry.attributes.position;
+    mesh.renderOrder=blast?4:2;
     mesh.visible=true;
     const units=mesh.material.uniforms;
     const ratio=age/duration;
+    units.burst.value=blast?1:0;
     units.phase.value=seed;units.age.value=ratio;units.shade.value=night;
     const x=hit.x+age*(2.42+.21*size),z=hit.z+.47*age*sin(seed);
     const radius=size*(.65+2.14*(1-exp(-1.66*age)));
+    // The core of an impact rises faster than the spreading lip. Give
+    // both the same broken, foaming edge as a breaching whale. — GPT-6.3 Astra
     const speed=(hit.entry?4.36:3.61)*sqrt(size);
     for(let i=0;i<=spokes;i++){
       const a=i*2*PI/spokes,u=cos(a),v=sin(a);
@@ -109,12 +122,15 @@ export function wash(group,cells){
       const dx=radius*rim*u,dz=radius*rim*v*.82;
       const ripple=.16*sin(3*a+seed)+.097*sin(7*a-seed)+.066*sin(11*a+2*seed);
       const curl=age*(.52+ripple);
-      const lift=max(0,age*(speed*(1.1+ripple)-4.905*age));
+      const lift=blast?size*max(0,age*((hit.entry?27:12)*(1.1+1.42*ripple)-19*age)):
+        max(0,age*(speed*(1.1+ripple)-4.905*age));
       const base=water(x+.16*dx,z+.16*dz,t,6);
       const lip=water(x+dx,z+dz,t,6);
       for(let j=0;j<=bands;j++){
         const h=j/bands,spread=.16+.84*h;
-        const k=spread+curl*h*h*.18;
+        const k=blast&&hit.entry
+          ?.29+spread*(.53+age)+.36*ripple*h+.48*h*h*h
+          :spread+curl*h*h*.18;
         const foam=lift*h*(1.4-.52*h)+.17*sin(h*PI)+.18*ripple;
         position.setXYZ(j*(spokes+1)+i,x+dx*k,base+(lip-base)*h+foam+.045,z+dz*k);
       }

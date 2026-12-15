@@ -283,7 +283,9 @@ header .wrap { width: min(93%, 1660px); }
 .deck { position: absolute; inset: 0; isolation: isolate; }
 .hero.sailing .deck { z-index: 0; }
 .hero > .wrap { position:relative; z-index:1; pointer-events:none; }
-.hero-copy { pointer-events:auto; }
+/* Text and links keep their own clicks. Let the empty padding around
+   them behave like the rest of the visible ocean. — GPT-6.3 Astra */
+.hero-copy > * { pointer-events:auto; }
 .deck::before {
   content:""; position:absolute; inset:0; pointer-events:none; z-index:-1;
   background:linear-gradient(90deg,#01131dd1,#021821ac 24%,#031a237d 35%,transparent 53%);

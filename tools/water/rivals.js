@@ -1,5 +1,7 @@
 // ocean.js keeps one battle across every version so switching seas preserves the score, target and outgoing shots. — GPT-6.3 Astra
 import { BoxGeometry, Group, InstancedMesh, MeshStandardMaterial, Object3D, Raycaster, Vector3 } from 'three';
+import { wash } from './breach.js';
+import { flight, flightTime, landfall } from './arc.js';
 import { firelight } from './fire.js';
 import { flashRing, streak } from './light.js';
 import { encounter } from './encounter.js';
@@ -15,8 +17,8 @@ import { trim, bearing as direction, surface } from './swell.js';
 // when the viewer looked ahead. A given lane keeps its apparent offset.
 // — GPT-6.3 Astra
 export function approach(target,index,t,{distance,width,offset,formation=offset}){
-  const {lane,age,phase,side,generation}=target;
-  const intro=phase==='approach'?Math.min(1,age/1.4):1;
+  const {lane,age,side,generation}=target;
+  const intro=Math.min(1,age/1.4);
   const bearing=direction(side),rx=Math.cos(bearing),rz=Math.sin(bearing);
   const slot=(lane?.334:-.348)*(side>0||(!side&&generation%2)?-1:1);
   const slope=(slot+.031*Math.sin(t*.46+index))*Math.min(69,width*(1-2*formation))/distance;
@@ -53,13 +55,20 @@ export function rivals(hero,image,engine,cells,island) {
   group.add(...ships,debris,allies.group,life.group);
   // No click cooldown. A burst can contain more shots than a render frame.
   // Keep a trail per live shot, reusing the meshes after impact. — GPT-6.3 Astra
-  const trails=[],splashes=[];
-  function trail(i){
-    return trails[i]??=streak(group);
+  const trails=[],flashes=[];
+  // Keep each fire alive, even with three hits on the same frame. — GPT-6.3 Astra
+  const plumes=firelight(group),foam=wash(group,cells);
+  let muzzle,frame,waterAt,time;
+  function launch(shot,end,index,add){
+    const p=flight(shot,end);
+    const trail=trails[index]??=streak(group);
+    trail.draw(shot.origin,end,p.u,.21/shot.duration,p.lift,.72,1);
+    add(p.x,p.y,p.z,1.12,4.32,1,time);
+    add(p.x,p.y,p.z,2.4,3.51,.45,time+.53);
   }
-  const flares=ships.map(()=>flashRing(group));
-  const plumes=firelight(group,ships.length);
-  let muzzle;
+  function flare(i,x,y,z,d,power){
+    if(d<.68)(flashes[i]??=flashRing(group)).show(x,y,z,d,power);
+  }
   let paused=false,recoil=0,pinned=false,pointer;
   function voyageLabel() {
     toggle.textContent=pinned?(paused?'Back to site':'Dive'):'Set sail';
@@ -75,18 +84,25 @@ export function rivals(hero,image,engine,cells,island) {
     else if(dive)requestAnimationFrame(()=>document.querySelector('.drift').scrollIntoView({block:'center'}));
   }
   function leave(){if(pinned){atSea(false,false);}}
-  function shoot(target){
+  function shoot(target,point){
     const origin=allies.origin();
     if(!origin||paused||port.busy)return;
-    if(!game.fire(target,origin)){
+    const {view,targets}=frame.game;
+    function travel(rival){
+      const pose=approach(rival,targets.indexOf(rival),time,frame);
+      return flightTime(origin,pose);
+    }
+    if(point||!game.fire(target,origin,travel)){
       // Extra clicks still kick up water at the wreck, without scoring
       // twice or hitting the replacement ship. — GPT-6.3 Astra
-      const {targets,view}=game.tick(0);
-      const last=target??targets.find(t=>t.side===view);
-      const at=ships[targets.indexOf(last)]?.position;
-      if(!at)return;
-      const a=2.4*splashes.length;
-      splashes.push({origin,x:at.x+6*Math.cos(a),z:at.z+5*Math.sin(a),age:-.28});
+      if(!point){
+        const last=target??targets.find(t=>t.side===view);
+        const at=ships[targets.indexOf(last)]?.position;
+        if(!at)return;
+        const angle=2.4*frame.game.splashes.length;
+        point={x:at.x+6*Math.cos(angle),z:at.z+5*Math.sin(angle)};
+      }
+      game.splash(origin,point,flightTime(origin,point),view);
     }
     recoil=1;
     muzzle=origin;
@@ -123,7 +139,11 @@ export function rivals(hero,image,engine,cells,island) {
     }
     if(winner)return winner;
     if(port.hit(ray))return {island:true};
-    return under.find(h=>Math.abs(h.x-x)<.62*h.w&&Math.abs(h.y-y)<.69*h.h);
+    const hull=under.find(h=>Math.abs(h.x-x)<.62*h.w&&Math.abs(h.y-y)<.69*h.h);
+    if(hull||!precise)return hull;
+    // Hold the point in the world so later pointer and camera motion
+    // never steer a shot. Open water never summons a rival. — GPT-6.3 Astra
+    return {sea:landfall(ray.ray,waterAt,time,frame.distance+64)};
   }
   deck.addEventListener('pointermove',e=>{pointer=e;},{passive:true});
   deck.addEventListener('pointerleave',()=>{pointer=undefined;});
@@ -139,6 +159,7 @@ export function rivals(hero,image,engine,cells,island) {
     if(engine.dragged||paused||port.busy||event.target.closest('button,a,.helm,.command'))return;
     if(target?.target&&target.generation!==target.target.generation)return;
     if(target?.island)port.toggle();
+    else if(target?.sea)shoot(null,target.sea);
     else if(target?.target)shoot(target.target);
     else if(target)allies.select(target.friend);
   });
@@ -220,7 +241,7 @@ export function rivals(hero,image,engine,cells,island) {
   const screen=new Vector3(),pivot=new Vector3(),chip=new Object3D();
   function advance(t,state,camera,ship,add,sample=trim,water=surface){
     const {distance,width,game:s}=state;
-    lens=camera;
+    lens=camera;frame=state;waterAt=water;time=t;
     port.advance(t,state);
     // Keep the actual fleet in the ocean on both legs of the trip.
     // Combat pauses while the ships and crews keep moving.
@@ -230,9 +251,9 @@ export function rivals(hero,image,engine,cells,island) {
       deck.classList.remove('target','choosing');
     }
     for(const trail of trails)trail.hide();
-    let flying=0;
-    for(const flare of flares)flare.hide();
-    for(const fire of plumes)fire.hide();
+    let flying=0,burst=0;
+    for(const flash of flashes)flash.hide();
+    plumes.start();foam.start();
     hits.length=0;debris.count=0;state.hulls=[];
     // Wildlife caches its flight by the original sea sampler's identity.
     life.advance(t,state,add,sample,water);
@@ -252,7 +273,8 @@ export function rivals(hero,image,engine,cells,island) {
       if(!b.visible)continue;
       enemies[index].advance(t+index*1.4,state);
       const {age,phase}=target;
-      const sinking=phase==='burning'?Math.min(1,age/2.1):0;
+      const burning=phase==='burning'?target.bursts.at(-1).age:0;
+      const sinking=Math.min(1,burning/2.1);
       const {x,z,far,angle,scale,rx,rz}=approach(target,index,t,state);
       const buoy=sample(x,z,t,scale,angle);
       const y=buoy.y-.27-18*scale*sinking*sinking;
@@ -263,7 +285,7 @@ export function rivals(hero,image,engine,cells,island) {
       screen.set(x,y+5*scale,z).project(camera);
       const cx=screen.x*.5+.5;
       const size=camera.zoom*scale/width/(1+far/distance);
-      if((phase==='approach'||phase==='flight'||(phase==='burning'&&age<.8))&&screen.z<1&&screen.z>0)
+      if((phase==='approach'||phase==='flight'||(phase==='burning'&&burning<.8))&&screen.z<1&&screen.z>0)
         hits.push({index,generation:target.generation,model:b,source:{x,y,z},depth:screen.z,x:cx,y:.5-screen.y*.5,w:13*size,h:10*size*camera.aspect,target});
       // Detach actual geometry. The forward mast falls first, then the stern
       // cabin and aft rig. The last strike rolls and sinks the remaining hull.
@@ -287,17 +309,21 @@ export function rivals(hero,image,engine,cells,island) {
         const axis=piece===0?-5:piece===1?6:0;
         const px=x+rx*axis*scale,pz=z+rz*axis*scale,py=buoy.y+3.5*scale;
         if(d<0){
-          const u=Math.max(0,1+d/.28),start=event.origin;
-          trail(flying++).draw(start,{x:px,y:py,z:pz},u,.51,25,1.22);
-          const headX=start.x+(px-start.x)*u,headZ=start.z+(pz-start.z)*u;
-          const headY=start.y+(py-start.y)*u+25*u*(1-u);
-          add(headX,headY,headZ,2.31,4.24,1,t);
-          add(headX,headY,headZ,4.04,3.56,.45,t+.53);
+          // Lead the deck through the swell to its position at impact. — GPT-6.3 Astra
+          const next=approach({...target,age:age-d},index,t-d,state);
+          const dest=sample(next.x,next.z,t-d,scale,next.angle);
+          launch(event,{x:next.x+rx*axis*scale,y:dest.y+3.5*scale,z:next.z+rz*axis*scale},flying++,add);
           continue;
         }
-        const power=piece===2?1.42:.77;
-        if(d<.68)flares[index].show(px,py,pz,d,power);
-        plumes[index].show(px,py,pz,scale*power,d,target.generation*3+piece,state.tier);
+        const power=piece===2?1.68:.96;
+        flare(burst++,px,py,pz,d,power);
+        const seed=target.generation*3+piece+index*7;
+        plumes.show(px,py,pz,scale*power,d,seed,state.tier);
+        // A second flare races through the other end of the wreck.
+        // Leave ash and rigging in the air after the keel goes down. — GPT-6.3 Astra
+        if(piece===2&&d>.21){
+          plumes.show(px+rx*7*scale,py+4*scale,pz+rz*7*scale,scale*1.2,d-.21,seed+.42,state.tier);
+        }
         scatter(add,px,py,pz,scale*power,d);
         if(state.fireLight<power-d*.67){state.fireX=cx;state.fireLight=power-d*.67;}
         if(d<1.87)for(let i=0;i<(piece===2?78:24)&&debris.count<420;i++){
@@ -309,17 +335,26 @@ export function rivals(hero,image,engine,cells,island) {
         }
       }
     }
-    for(let i=splashes.length-1;i>=0;i--){
-      const shot=splashes[i],{origin,x,z}=shot;
-      const age=shot.age+=(port.busy?0:state.dt);
-      if(age>.86){splashes.splice(i,1);continue;}
-      const y=water(x,z,t,6);
-      if(age<0)trail(flying++).draw(origin,{x,y,z},1+age/.28,.51,27+i%5,1.22);
-      else for(let j=0;j<36;j++){
-        const a=j*2.4,r=age*(3+j%6);
-        add(x+r*Math.cos(a),y+age*(12+j%9-20*age),z+r*Math.sin(a),
-          .42+age,0,Math.max(0,.91-age),a);
+    for(const shot of s.splashes){
+      const {x,z,age}=shot;
+      if(age<0){
+        launch(shot,{x,y:water(x,z,t-age),z},flying++,add);
+        continue;
       }
+      const y=water(x,z,t);
+      const scale=Math.min(1.35,.14+Math.hypot(x-camera.position.x,z-camera.position.z)/74);
+      flare(burst++,x,y+scale,z,age,.76*scale);
+      const glow=.74*(1-age/.42);
+      if(glow>state.fireLight){
+        screen.set(x,y,z).project(camera);
+        if(screen.z<1){state.fireLight=glow;state.fireX=.5+.5*screen.x;}
+      }
+      const seed=x*.78+z;
+      // A short, hot impact under a much taller spray column.
+      if(age<.82)plumes.show(x,y,z,.39*scale,age*3.13,seed,state.tier);
+      foam.impact(shot,t,age,seed,3.3*scale,water,add,state.night,true);
+      foam.impact({x,z,entry:true},t,age-.065,seed+3,1.24*scale,water,add,state.night,true);
+      plume(add,x,y,z,scale,age);
     }
     debris.instanceMatrix.needsUpdate=true;
     allies.advance(t,state,camera,ship,sample,add,hits,port.busy);
@@ -345,6 +380,31 @@ export function rivals(hero,image,engine,cells,island) {
   }};
 }
 
+// A flash under the water throws up a hollow crown, then a column of
+// foam. The tips drift apart, break into drops and fall back. — GPT-6.3 Astra
+function plume(add,x,y,z,k,t){
+  if(t<.35){
+    add(x,y+k,z,k*(3+7*t),4.38,1-t/.35,3);
+    add(x,y+k*3,z,k*(1+13*t),3.61,1-t/.35,5);
+  }
+  const offset=x*.78+z;
+  for(let j=0;j<130;j++){
+    const a=j*2.39996+offset,centre=j<58;
+    const age=t-(centre?.05:0)-(j%9)*.009;
+    if(age<0)continue;
+    const v=(j*31%67)/67;
+    const h=age*((centre?23:7)+12*v-18*age);
+    if(h<-.35)continue;
+    const r=(centre?.4:1.7)+age*(centre?1+3*v:6+8*v);
+    const size=k*(.066+.22*(1-v))*(j%4?1:.48);
+    const px=x+k*(r*Math.cos(a)+2.1*age*age),pz=z+k*r*Math.sin(a);
+    add(px,y+k*h,pz,size,0,.9*Math.max(0,1-age/1.84),a);
+    // The fine mist gets picked up by the wind as the heavier drops fall.
+    if(j%5===0&&age<1.35)add(px+k*age*age*3,y+k*h*.77,pz,k*(1.9+2.7*age),
+      1,.34*(1-age/1.35),a);
+  }
+}
+
 // The fire volume provides the core. Keep the sparks, sea spray and
 // detached planks distinct against it as they fall. — GPT-6.3 Astra
 function scatter(add,x,y,z,s,t) {
@@ -363,6 +423,6 @@ function scatter(add,x,y,z,s,t) {
     const a=i*2.39996,r=s*(3.1+age*(6.+i%17));
     const lift=age*(6.8+i%11-13.2*age);
     if(lift< -1)continue;
-    add(x+Math.cos(a)*r,y-2.3+lift,z+Math.sin(a)*r,.41+age*1.63,0,.81-.61*age,a+.66*age);
+    add(x+Math.cos(a)*r,y-2.3+lift,z+Math.sin(a)*r,.09+age*.27,0,.71-.56*age,a+.66*age);
   }
 }

@@ -78,13 +78,11 @@ uniform vec3 lampPos[3];
 uniform vec3 lampColor;
 uniform vec4 fireGlow;
 uniform vec3 ambient;
-varying float toGlass;
 varying vec3 vWorld;
 varying vec2 vX0;
 
 float sqr(float x) { return x * x; }
 void main() {
-  if(toGlass<0.)discard;
   vec3 V = cameraPosition - vWorld;
   float dist = length(V);
   V /= dist;

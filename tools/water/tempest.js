@@ -108,32 +108,33 @@ export function createTempest(canvas, renderer, storm, battle, cells) {
 
   // Every new shot in the shared game gets a muzzle blast at its origin.
   function volleys(game) {
-    for (const target of game.targets) for (const shot of target.bursts) {
-      if (!seen.has(shot)) {
-        seen.add(shot);
-        const o = shot.origin;
-        if (hypot(o.x, o.z) < 4) {
-          spray.muzzle(boat, target.side);
-          const side = target.side;
-          if (side) at.set(0, 2.2, (side < 0 ? 1 : -1) * (halfBeam(0) + 1));
-          else at.set(-11.8, 4.4, 0);
-          boat.localToWorld(at);
-          roll.v += .09 * side;
-          if (!side) pitch.v -= .04;
-          shake = max(shake, .55);
-        } else {
-          at.set(o.x, o.y, o.z);
-          spray.emit(o.x, o.y, o.z, 0, .5, 0, 2.6, 1, .14, 4.4, 0, 0, 1);
-          for (let k = 0; k < 6; k++)
-            spray.emit(o.x, o.y, o.z, rand() * 2 - 1, 1 + rand(), rand() * 2 - 1, 1, 4.5, 2.2, 2, .9, -.6, .45);
-        }
-        gun.position.copy(at);
-        gunPower = 1;
+    for (const target of game.targets) for (const shot of target.bursts) kick(shot, target.side);
+    for (const shot of game.splashes) kick(shot, shot.side);
+  }
+  function kick(shot, side) {
+    if (!seen.has(shot)) {
+      seen.add(shot);
+      const o = shot.origin;
+      if (hypot(o.x, o.z) < 4) {
+        spray.muzzle(boat, side);
+        if (side) at.set(0, 2.2, (side < 0 ? 1 : -1) * (halfBeam(0) + 1));
+        else at.set(-11.8, 4.4, 0);
+        boat.localToWorld(at);
+        roll.v += .09 * side;
+        if (!side) pitch.v -= .04;
+        shake = max(shake, .55);
+      } else {
+        at.set(o.x, o.y, o.z);
+        spray.emit(o.x, o.y, o.z, 0, .5, 0, 2.6, 1, .14, 4.4, 0, 0, 1);
+        for (let k = 0; k < 6; k++)
+          spray.emit(o.x, o.y, o.z, rand() * 2 - 1, 1 + rand(), rand() * 2 - 1, 1, 4.5, 2.2, 2, .9, -.6, .45);
       }
-      const before = ages.get(shot) ?? -1;
-      if (before < 0 && shot.age >= 0) shake = max(shake, .3);
-      ages.set(shot, shot.age);
+      gun.position.copy(at);
+      gunPower = 1;
     }
+    const before = ages.get(shot) ?? -1;
+    if (before < 0 && shot.age >= 0) shake = max(shake, .3);
+    ages.set(shot, shot.age);
   }
 
   // The hull follows the sea through springs. A slam is the bow closing

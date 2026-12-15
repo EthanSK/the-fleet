@@ -16,8 +16,8 @@ const {cos,sin,PI}=Math;
 
 // Looking up through ripples: rays spread from moving patches of light.
 // The sky above the reef dims as the reader descends past each school. — GPT-6.3 Astra
-function shafts(scene){
-  const uniforms={clock:{value:0},depth:{value:0},aspect:{value:1},polar:{value:0}};
+function shafts(scene,daylight){
+  const uniforms={clock:{value:0},depth:{value:0},aspect:{value:1},polar:{value:0},daylight:{value:daylight}};
   const light=new Mesh(new PlaneGeometry(2,2),new ShaderMaterial({
     depthWrite:false,uniforms,
     vertexShader:`
@@ -25,6 +25,7 @@ function shafts(scene){
       void main(){ v=uv; gl_Position=vec4(position.xy,1.,1.); }`,
     fragmentShader:`
       uniform float clock,depth,aspect,polar;
+      uniform vec3 daylight;
       varying vec2 v;
       float hash(vec2 p){
         vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);
@@ -44,9 +45,10 @@ function shafts(scene){
       }
       void main(){
         float t=clock*.25;
-        vec2 p=vec2((v.x-.65)*aspect,1.-v.y);
-        float d=depth+p.y;
-        float sun=exp(-abs(p.x+.037*sin(.71*t))*2.4);
+        float d=depth+1.-v.y;
+        float shallow=1.-smoothstep(.04,.86,d);
+        vec2 p=vec2((v.x-mix(.65,daylight.x,shallow))*aspect,1.-v.y);
+        float sun=exp(-abs(p.x)*2.4)*mix(1.,daylight.y,shallow);
         float a=(p.x+.09*d)/(.38+d*.61);
         float w=clouds(vec2(a*4.8+sin(t)*.61,t*.74));
         float n=clouds(vec2(a*17.-.61*t,t*.36));
@@ -56,22 +58,18 @@ function shafts(scene){
         vec3 rgb=mix(vec3(.003,.018,.054),vec3(.01,.245,.333),exp(-.67*d));
         rgb+=vec3(.009,.29,.315)*exp(-1.7*d)*(.36+sun);
         rgb+=vec3(.52,.91,.86)*(beam+.049*w)*exp(-d*1.03)*shade;
-        float cap=depth+p.y*.81;
-        if(cap<.49){
-          vec2 q=vec2(p.x*2.39,.78)/(.084+cap);
-          q.y+=.71*clouds(q*1.54+vec2(-t,.72*t));
-          float fold=clouds(q*vec2(2.8,4.1)+vec2(-t,t));
-          float chop=clouds(q*vec2(6.72,10.7)+vec2(1.3*t,-1.6*t)+fold*4.1);
-          float opening=smoothstep(.43,.69,.42*fold+.58*chop);
-          float flash=pow(opening,5.);
-          float veil=1.-smoothstep(.02,.34,cap);
-          rgb*=1.+(fold-.54)*veil*.82;
-          rgb+=vec3(.59,.85,.82)*(.16+sun)*(.29*opening+.37*flash+.12)*veil;
-        }
+        // The cutaway already shows the underside of the real sea.
+        // A second unrelated ripple pattern used to slide across it.
+        // Found and fixed by GPT-6.3 Astra.
         rgb+=vec3(.43,.58,.6)*sun*exp(-4.*d)*shade;
         rgb+=vec3(.012,.047,.059)*clouds(p*4.+vec2(t*.18,depth));
         rgb*=1.-.48*smoothstep(.21,1.47,abs(p.x));
         rgb=mix(rgb,rgb.bgr*vec3(.21,.79,1.)+vec3(.012,.024,.17),polar*.4);
+        // The same lantern and storm light filters into the shallows.
+        // Let the blue reef take over as the reader dives. — GPT-6.3 Astra
+        vec3 amber=vec3(1.,.73,.39)*max(0.,dot(rgb,vec3(.15,.61,.24))-.21);
+        vec3 dusk=rgb*vec3(.38,.41,.28)+amber*.86;
+        rgb=mix(rgb,dusk,shallow*daylight.z);
         gl_FragColor=vec4(rgb,1.);
         ${paint}
       }`
@@ -131,7 +129,7 @@ export function createAquarium(canvas,context,assets,refresh) {
   camera.position.set(0,0,28);
   scene.fog=new FogExp2(0x035369,.017);
   scene.add(key,blue,new HemisphereLight(0xcef7ff,0x1e5288,1.61));
-  const rays=shafts(scene),flecks=plankton(scene);
+  const rays=shafts(scene,assets.daylight),flecks=plankton(scene);
   const below=new Map();
   function wet(material){
     if(below.has(material))return below.get(material);
@@ -188,7 +186,7 @@ export function createAquarium(canvas,context,assets,refresh) {
   let dirty=true;
   new ResizeObserver(()=>{resize=dirty=true;refresh();}).observe(canvas);
   new ResizeObserver(()=>{dirty=true;}).observe(ocean);
-  window.addEventListener('scroll',()=>{dirty=true;},{passive:true});
+  window.addEventListener('scroll',()=>{dirty=true;refresh();},{passive:true});
   return {draw(t,elapsed){
     const dt=Math.min(.1,t-prev);prev=t;
     if(lod.sample(resize?0:elapsed)||resize){

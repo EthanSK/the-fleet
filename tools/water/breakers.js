@@ -162,7 +162,6 @@ export function breakers(storm,cells) {
       uniform float time,night,impact,sun,polar;
       uniform vec4 frame,burn,squad[7],vortices;
       uniform vec2 screen;
-      varying float toGlass;
       varying vec3 world,normalSea;
       varying float foam,fold;
 
@@ -173,7 +172,6 @@ export function breakers(storm,cells) {
         return a*.5025;
       }
       void main(){
-        if(toGlass<0.)discard;
         vec2 uv=gl_FragCoord.xy/screen;
         vec3 eye=cameraPosition-world;
         float dist=length(eye);

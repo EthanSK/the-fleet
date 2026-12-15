@@ -1,6 +1,6 @@
 // docs/water.js starts the selected Three.js scene. Build the browser module with npm run build --prefix tools/water. — GPT-6.3 Astra
 import {
-  DirectionalLight, FogExp2, HemisphereLight, PCFShadowMap, PerspectiveCamera, PointLight, Scene, WebGLRenderer
+  DirectionalLight, FogExp2, HemisphereLight, PCFShadowMap, PerspectiveCamera, PointLight, Scene, Vector3, WebGLRenderer
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { installFauna } from './fauna.js';
@@ -23,7 +23,8 @@ import { chase, trim, frameShip, viewHeight } from './swell.js';
 
 const loader=new GLTFLoader();
 let marine;
-const deepAssets={};
+// Both cameras share the sun's position, light and storm colour. — GPT-6.3 Astra
+const deepAssets={daylight:new Vector3(.65,1,0)};
 export function createAquarium(canvas,context,refresh) {
   return dive(canvas,context,deepAssets,refresh);
 }
@@ -73,7 +74,7 @@ export function createOcean(canvas,context,storm,selection,refresh) {
   const cells=bubbles(),wash=bowWash(cells);
   const highSeas=breakers(storm,cells);
   let sea=highSeas;
-  const air=atmosphere(),edge=cutaway();
+  const air=atmosphere(),edge=cutaway(deepAssets.daylight);
   const engine=helm(),levels=new Map();
   let lod,sceneName,tempest;
   const island=canvas.dataset.island&&loader.loadAsync(canvas.dataset.island).catch(error=>{

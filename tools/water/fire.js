@@ -66,20 +66,20 @@ const volume=`
       vec4 c=billow(q*4.47+1.16*b.yzw);
       vec4 e=billow(q*9.3+1.65*c.xyz);
       vec4 curls=a*.46+b*.28+c*.18+e*.126+billow(q*19.7)*.074;
-      float density=.59-r+1.46*curls.r+.56*curls.b+.13*max(0.,p.y);
+      float density=.62-r+1.62*curls.r+.67*curls.b+.16*max(0.,p.y);
       density=smoothstep(-.075,.162,density)*(1.-smoothstep(.77,.98,r));
       if(density<.001)continue;
       float absorb=1.-exp(-stride*envelope*(7.8+5.5*cooling)*density);
       if(visibility>.94)hit=point;
       float charred=1.-smoothstep(.37,.93,age);
-      float fire=.95-.92*r-cooling*.79+blink*.39
+      float fire=.95-.99*r-cooling*.77+blink*.34
         -.37*p.y-.49*curls.r+1.7*curls.g+.81*curls.a;
       float light=clamp(.39+.39*p.y+.18*p.z-.57*curls.r+curls.b,0.,1.);
       vec3 ash=mix(vec3(.009,.006,.007),vec3(.171,.158,.147),light*light);
       ash+=vec3(.17,.044,.003)*charred*(1.-light);
-      vec3 flame=vec3(1.52,.063,.004)*smoothstep(.06,.34,fire);
-      flame+=vec3(2.13,.84,.029)*smoothstep(.38,.7,fire);
-      flame+=vec3(2.33,2.12,.92)*smoothstep(.58,1.04,fire);
+      vec3 flame=vec3(1.91,.057,.003)*smoothstep(.06,.34,fire);
+      flame+=vec3(2.26,.69,.025)*smoothstep(.42,.84,fire);
+      flame+=vec3(2.83,2.02,.87)*smoothstep(.66,1.17,fire);
       flame*=1.-smoothstep(.89,1.85,age);
       radiance+=visibility*absorb*(ash+flame);
       visibility*=1.-absorb;
@@ -100,7 +100,7 @@ function embers(){
   geometry.setAttribute('position',strip.getAttribute('position'));
   geometry.setAttribute('uv',strip.getAttribute('uv'));
   geometry.setIndex(strip.index);
-  const count=61,flight=new Float32Array(4*count);
+  const count=93,flight=new Float32Array(4*count);
   for(let i=0;i<count;i++){
     const angle=i*2.39996;
     const speed=6+(i*43%31)*.77;
@@ -119,7 +119,7 @@ const trails=`
   varying float heat;
   void main(){
     float seed=flight.w;
-    float t=max(0.,age-.13*seed-(1.-uv.x)*(.056+.135*seed));
+    float t=max(0.,age-.15*seed-(1.-uv.x)*(.075+.22*seed));
     float drag=(1.-exp(-1.35*t))/1.35;
     vec3 p=flight.xyz*drag;
     p.y-=11.8*t*t;
@@ -128,18 +128,20 @@ const trails=`
     vec3 v=mat3(modelViewMatrix)*(flight.xyz*exp(-1.35*t)+vec3(6.*t,-23.6*t,0.));
     vec2 projected=v.xy+view.xy*v.z/max(.1,-view.z);
     vec2 tangent=projected/max(length(projected),.0001);
-    float width=(.068+.111*seed)*(.23+.77*uv.x);
+    float width=(.075+.124*seed)*(.23+.77*uv.x);
     view.xy+=vec2(-tangent.y,tangent.x)*position.y*width;
     gl_Position=projectionMatrix*view;
     local=vec2(uv.x,uv.y*2.-1.);
     heat=(1.-smoothstep(.24+.28*seed,.58+.69*seed,age))*smoothstep(-3.,1.,p.y);
   }`;
 
-// Allocate just one plume per rival. A subsequent strike supplies
-// the new hot core while debris from earlier impacts keeps falling. — GPT-6.3 Astra
-export function firelight(group,count){
+// Keep overlapping blasts independent. The same noise, geometry and
+// material programs serve every impact, including open water. — GPT-6.3 Astra
+export function firelight(group){
   const field=eddies(),cloud=new SphereGeometry(1,22,16),sparks=embers();
-  return Array.from({length:count},(_,i)=>{
+  const pool=[];
+  let used=0;
+  function create(){
     const u={field:{value:field},age:{value:0},offset:{value:0},
       steps:{value:32},centre:{value:new Vector3()},axes:{value:new Vector3()}};
     const fire=new Mesh(cloud,new ShaderMaterial({
@@ -179,13 +181,23 @@ export function firelight(group,count){
         fire.position.set(x+k*3*age*age,y+k*(2.3+age*6.2),z);
         fire.scale.set(radius,radius*(.86+.51*age),radius);
         spray.position.set(x,y,z);spray.scale.setScalar(k);
-        spray.rotation.y=phase*3.57+i;
+        spray.rotation.y=phase*3.57;
         u.age.value=age;
-        u.offset.value=i*5.68+phase*13.71;
+        u.offset.value=phase*13.71;
         u.centre.value.copy(fire.position);
         u.axes.value.copy(fire.scale);
         u.steps.value=[36,28,20][tier]??36;
       }
     };
-  });
+  }
+  return {
+    start(){
+      for(let i=0;i<used;i++)pool[i].hide();
+      used=0;
+    },
+    show(...args){
+      if(used===pool.length)pool.push(create());
+      pool[used++].show(...args);
+    }
+  };
 }

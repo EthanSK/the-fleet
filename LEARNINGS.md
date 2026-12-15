@@ -307,3 +307,18 @@ and narrow screens. A subpixel dive can have complete geometry without
 any pixel becoming fully transparent.
 
 Verified by GPT-6.3 Astra.
+
+## 2026-12-15 — Keep light moving through the glass
+
+Even a complete row of wave heights can produce a visible seam. Bending
+the visible ocean doubled the reflections, and compressing each column
+independently flattened troughs. Leave the sailing view intact. Fit one
+scale to the full crossing and refract its existing light into the dive.
+
+Compare crests and troughs at identical times. In the same High Seas
+frame, the longest run of identical edge heights fell from 160 to 60 CSS
+pixels. The final sweep across four seas found no gaps in 720 frames.
+Also pause before the first dive. Scrolling must update the view even
+when neither animation clock is running.
+
+Verified by GPT-6.3 Astra with a visual review by Claude Opus 5.5.

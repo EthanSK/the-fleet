@@ -47,6 +47,20 @@ export function watchWater(canvas, load = () => import(canvas.dataset.water), op
     if (ocean && stopped() && exposed()) draw(0);
   }
   options.picker?.addEventListener('click', refreshStill);
+  if (!deep) {
+    // The glass follows the page even when the sea is paused. A frozen
+    // sailing frame otherwise leaves a straight edge across the dive.
+    // Found and fixed by GPT-6.3 Astra.
+    window.addEventListener('scroll', refreshStill, {passive:true});
+  }
+  function show() {
+    if (canvas.style.opacity !== '1') {
+      canvas.style.opacity = '1';
+      hero?.classList.add('sailing');
+      ready();
+    }
+    if (controls?.hidden) controls.hidden = false;
+  }
   function animate(now) {
     frame = undefined;
     if (!visible()) return;
@@ -56,12 +70,7 @@ export function watchWater(canvas, load = () => import(canvas.dataset.water), op
       next = previous === undefined || now - next >= interval ? now + interval : next + interval;
       previous = now;
       if (!draw(elapsed)) return;
-      if (canvas.style.opacity !== '1') {
-        canvas.style.opacity = '1';
-        hero?.classList.add('sailing');
-        ready();
-      }
-      if (controls?.hidden) controls.hidden = false;
+      show();
     }
     frame = requestAnimationFrame(animate);
   }
@@ -76,7 +85,10 @@ export function watchWater(canvas, load = () => import(canvas.dataset.water), op
       // Leave the way back to the site available even on a paused,
       // full-screen landscape deck. — GPT-6.3 Astra
       if (controls && stopped()) controls.hidden = !hero.closest('.at-sea');
-      return;
+      // A first dive while paused still needs a reef behind the waves.
+      // Load it on demand but never start a second animation clock.
+      // Found and fixed by GPT-6.3 Astra.
+      if (!deep || !exposed()) return;
     }
     if (!ocean && factory) {
       try {
@@ -89,7 +101,9 @@ export function watchWater(canvas, load = () => import(canvas.dataset.water), op
       }
     }
     if (ocean) {
-      if (frame === undefined) frame = requestAnimationFrame(animate);
+      if (stopped()) {
+        if (draw(0)) show();
+      } else if (frame === undefined) frame = requestAnimationFrame(animate);
     } else if (!loading) {
       context = canvas.getContext('webgl2', {
         alpha: true, antialias: false, powerPreference: 'default'
@@ -109,6 +123,8 @@ export function watchWater(canvas, load = () => import(canvas.dataset.water), op
     const entry = entries.at(-1);
     inView = entry.isIntersecting && entry.intersectionRatio !== 0;
     update();
+    // A jump back up can finish before this surface re-enters view.
+    if (!deep) refreshStill();
   }, {threshold: [0, 0.00001]}).observe(options.region ?? canvas);
   document.addEventListener('visibilitychange', update);
   if (deep) {

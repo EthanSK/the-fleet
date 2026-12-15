@@ -26,6 +26,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { installGarden,fromReef } from './garden.js';
 import { detail } from './quality.js';
 import { chase, frameShip, framing, height, trim } from './swell.js';
+import { flight, flightTime, landfall } from './arc.js';
 import { encounter } from './encounter.js';
 import { helm, connectHelm } from './helm.js';
 
@@ -180,13 +181,53 @@ test('Switch seas and resize while paused without advancing play or starting ano
   f.view(true);
   f.reduced(true);
   f.select();
-  assert.equal(f.draws.length,4);
+  assert.equal(f.draws.length,5);
   assert.equal(f.frames.size,0);
   f.reduced(false);
   f.pause(false);
   f.tick(23000);
   assert.equal(f.draws.at(-1),.08);
   assert.equal(f.frames.size,1);
+});
+
+test('Scrolling a paused surface repaints the glass at the same wave phase', async t=>{
+  const f=fixture(t);
+  const scroll=y=>{
+    window.scrollY=y;
+    window.dispatchEvent(new Event('scroll'));
+  };
+  f.view(true);
+  await f.loaded();
+  f.tick(100);
+  f.tick(180);
+  scroll(100);
+  assert.equal(f.draws.length,2);
+  f.pause(true);
+  scroll(220);
+  scroll(0);
+  f.view(false);
+  scroll(800);
+  assert.deepEqual(f.draws,[0,.08,.08,.08]);
+  scroll(0);
+  f.view(true);
+  assert.deepEqual(f.draws,[0,.08,.08,.08,.08]);
+  assert.equal(f.frames.size,0);
+});
+
+test('A first dive while paused shows the reef, then continues from that phase', async t=>{
+  const f=fixture(t,{deep:true});
+  f.pause(true);
+  assert.equal(f.loads(),0);
+  f.view(true);
+  await f.loaded();
+  assert.equal(f.canvas.style.opacity,'1');
+  assert.deepEqual(f.draws,[0]);
+  assert.equal(f.frames.size,0);
+  f.pause(false);
+  f.tick(9000);
+  f.tick(9050);
+  assert.deepEqual(f.draws,[0,0,.05]);
+  assert.equal(f.loads(),1);
 });
 
 test('Collapse aquarium space only on a definitive failure, not during loading or pause', async t=>{
@@ -245,6 +286,22 @@ test('Ahead is quiet for 12 visible seconds unless the visitor fires early', () 
   assert.equal(early.tick(.02).targets[0].hits,1);
 });
 
+test('Rapid shots do not teleport a rival still sailing into view',()=>{
+  const game=encounter();
+  const rival=game.tick(12).targets[0];
+  const view={width:74,distance:42,offset:.16};
+  const at=t=>approach(rival,0,t,view);
+  const start=at(0);
+  for(let i=0;i<3;i++){
+    game.fire(rival,undefined,()=>.47);
+    assert.deepEqual(at(0),start);
+  }
+  const end=-rival.bursts.at(-1).age;
+  const predicted=approach({...rival,age:end},0,end,view);
+  assert.equal(game.tick(end).score,1);
+  assert.deepEqual(at(end),predicted);
+});
+
 test('Ships lose three separate pieces and return after sinking, exactly one point per ship',()=>{
   const game=encounter();
   const t=game.tick(12.2).targets[0];
@@ -255,7 +312,8 @@ test('Ships lose three separate pieces and return after sinking, exactly one poi
       game.tick(.17);
     }
     assert.equal(t.phase,'flight');
-    assert.equal(game.tick(.12).score,lap+1);
+    assert.equal(game.tick(.12).score,lap);
+    assert.equal(game.tick(.41).score,lap+1);
     assert.equal(t.phase,'burning');
     assert.equal(game.tick(2.4).score,lap+1);
     assert.equal(t.phase,'sunk');assert.equal(game.fire(t),false);
@@ -282,6 +340,49 @@ test('Looking to either side reveals a distinct pair, and a shot remembers its s
   game.look(0);assert.ok(Math.abs(game.tick(1).pan)<.005);
 });
 
+test('Open water chooses the first moving wave, including with an offset or zoomed lens',()=>{
+  const camera=new PerspectiveCamera(46,2,.1,1000);
+  const ray=new Raycaster();
+  camera.position.set(0,11,10);
+  camera.lookAt(0,3,-20);
+  camera.updateMatrixWorld();
+  for(const zoom of [.68,1,2.1]){
+    camera.zoom=zoom;
+    camera.setViewOffset(1600,800,-270,0,1600,800);
+    for(const x of [-.92,.4,.96]){
+      ray.setFromCamera({x,y:-.53},camera);
+      const at=landfall(ray.ray,()=>0,1,120);
+      const p=new Vector3(at.x,0,at.z).project(camera);
+      assert.ok(Math.abs(p.x-x)<.001&&Math.abs(p.y+.53)<.001);
+    }
+  }
+  const horizontal={origin:{x:0,y:4,z:0},direction:{x:0,y:0,z:-1}};
+  const first=landfall(horizontal,(_x,z,t)=>-z>t&&-z<t+4?5:0,7,60);
+  assert.ok(Math.abs(first.z+7)<.01);
+  assert.deepEqual(landfall(horizontal,()=>0,0,60),{x:0,z:-60});
+});
+
+test('Free shots rise, fall and expire without summoning a rival, even in a burst',()=>{
+  const game=encounter(),origin={x:0,y:4,z:0},end={x:50,y:2,z:-30};
+  const duration=flightTime(origin,end);
+  assert.ok(flightTime(origin,{x:5,z:2})<duration);
+  for(let i=0;i<32;i++)game.splash(origin,end,duration,0);
+  const s=game.tick(0),shot=s.splashes[0];
+  assert.equal(s.splashes.length,32);
+  assert.equal(flight(shot,end).y,origin.y);
+  game.tick(duration*.5);
+  const middle=flight(shot,end);
+  assert.ok(middle.y>origin.y+4);
+  assert.equal(middle.x,25);
+  game.tick(3,true);
+  assert.deepEqual(flight(shot,end),middle);
+  game.tick(duration*.5);
+  assert.equal(flight(shot,end).y,end.y);
+  assert.equal(game.tick(2).score,0);
+  assert.equal(s.splashes.length,0);
+  assert.ok(s.targets.every(t=>t.phase==='waiting'&&!t.bursts.length));
+});
+
 test('Only a shield on the ship being attacked intercepts a returning shot',()=>{
   for(const dest of [0,1,2]){
     for(const protect of [0,1,2]){
@@ -300,9 +401,9 @@ test('Only a shield on the ship being attacked intercepts a returning shot',()=>
 
 test('Overlapping blasts have distinct space and time, shared resources and a finite life',()=>{
   const group=new Group();
-  const [first,second]=firelight(group,2);
-  first.show(7,3,4,1,.19,2,0);
-  second.show(-4,6,1,.52,.42,0,2);
+  const pool=firelight(group);
+  pool.show(7,3,4,1,.19,2,0);
+  pool.show(-4,6,1,.52,.42,0,2);
   const [core,sparks,other,embers]=group.children;
   const uniforms=core.material.uniforms;
   assert.deepEqual(embers.position.toArray(),[-4,6,1]);
@@ -311,14 +412,17 @@ test('Overlapping blasts have distinct space and time, shared resources and a fi
   assert.equal(uniforms.field.value,other.material.uniforms.field.value);
   assert.ok(uniforms.steps.value>other.material.uniforms.steps.value);
   const start=core.position.y;
-  first.show(7,3,4,1,1.4,2,0);
+  pool.start();
+  pool.show(7,3,4,1,1.4,2,0);
   assert.ok(core.position.y>start);
   assert.equal(uniforms.age.value,1.4);
   assert.equal(other.material.uniforms.age.value,.42);
   assert.ok(core.visible&&!sparks.visible);
-  first.show(7,3,4,1,2.6,2,0);
-  assert.ok(!core.visible&&!sparks.visible&&other.visible&&embers.visible);
-  second.hide();
+  assert.ok(!other.visible&&!embers.visible);
+  pool.start();
+  pool.show(7,3,4,1,2.6,2,0);
+  assert.equal(group.children.length,4);
+  pool.start();
   assert.ok(group.children.every(x=>!x.visible));
 });
 
@@ -326,7 +430,9 @@ test('All three clicks before a single frame land, and only sink a rival once',(
   const game=encounter(),rival=game.tick(12.2).targets[0];
   for(let i=0;i<3;i++)assert.ok(game.fire(rival,{friend:i}));
   assert.deepEqual(rival.bursts.map(b=>b.origin.friend),[0,1,2]);
-  assert.equal(game.tick(.29).score,1);
+  const end=-rival.bursts.at(-1).age;
+  assert.equal(game.tick(end-.01).score,0);
+  assert.equal(game.tick(.02).score,1);
   assert.equal(game.tick(.3).score,1);
 });
 
@@ -737,6 +843,7 @@ test('Select an escort and fire without advancing time or leaving the current wo
   document.createElement=control;
   const buttons=new Map();
   const deck=Object.assign(control(),{
+    closest(){return null;},getBoundingClientRect:()=>({width:1600,height:800,left:0,top:0}),
     querySelector(k){if(!buttons.has(k))buttons.set(k,control());return buttons.get(k);},
     querySelectorAll(){return [];},appendChild(){},contains(){return true;}
   });
@@ -754,6 +861,16 @@ test('Select an escort and fire without advancing time or leaving the current wo
   game.advance(0,f,camera,ship,()=>{});
   const key=code=>deck.dispatchEvent(Object.assign(new Event('keydown'),{code}));
   key('Digit2');
+  const press=()=>deck.dispatchEvent(Object.assign(new Event('pointerdown'),{button:0,clientX:1220,clientY:154}));
+  const release=()=>deck.dispatchEvent(new Event('click'));
+  press();engine.dragged=true;release();engine.dragged=false;
+  assert.equal(f.game.splashes.length,0);
+  press();deck.dispatchEvent(new Event('pointercancel'));release();
+  assert.equal(f.game.splashes.length,0);
+  press();release();
+  assert.equal(f.game.splashes.length,1);
+  assert.equal(f.game.splashes[0].origin.friend,1);
+  assert.equal(f.game.targets[0].phase,'waiting');
   buttons.get('[data-fire]').dispatchEvent(new Event('click'));
   const first=f.game.targets[0].bursts[0];
   assert.equal(first.origin.friend,1);
