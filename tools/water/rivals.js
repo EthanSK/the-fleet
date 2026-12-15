@@ -158,7 +158,8 @@ export function rivals(hero,image,engine,cells,island) {
       const pressed=String(+b.dataset.view===s.view);
       if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
     }
-    state.pan=s.pan;
+    state.cove.orbit=s.pan;
+    state.pan=s.pan*(1-state.cove.align);
     state.battle=pinned;
     state.recoil=muzzle?.friend===0?recoil:0;
     state.muzzle=muzzle;
@@ -221,21 +222,29 @@ export function rivals(hero,image,engine,cells,island) {
     const {distance,width,game:s}=state;
     lens=camera;
     port.advance(t,state);
-    group.visible=!port.busy;
-    if(port.busy){
-      if(hits.length){
-        allies.hover();
-        deck.classList.remove('target','choosing');
-      }
-      hits.length=0;state.hulls=[];state.fireLight=state.fireX=0;
-      return;
+    // Keep the actual fleet in the ocean on both legs of the trip.
+    // Combat pauses while the ships and crews keep moving.
+    // Found and fixed by GPT-6.3 Astra.
+    if(port.busy&&hits.length){
+      allies.hover();
+      deck.classList.remove('target','choosing');
     }
     for(const trail of trails)trail.hide();
     let flying=0;
     for(const flare of flares)flare.hide();
     for(const fire of plumes)fire.hide();
     hits.length=0;debris.count=0;state.hulls=[];
+    // Wildlife caches its flight by the original sea sampler's identity.
     life.advance(t,state,add,sample,water);
+    if(state.cove.near>0){
+      const trimAtSea=sample;
+      sample=(x,z,...args)=>{
+        const buoy=trimAtSea(x,z,...args);
+        const u=Math.max(0,Math.min(1,(Math.hypot(x-state.cove.x,z-state.cove.z)-30)/32));
+        const swell=1-.955*Math.min(1,10*state.cove.near)*(1-u*u*(3-2*u));
+        return {...buoy,y:buoy.y*swell,pitch:buoy.pitch*swell,roll:buoy.roll*swell};
+      };
+    }
     state.fireLight=0;state.fireX=0;
     for(const [index,target] of s.targets.entries()){
       const b=ships[index];
@@ -302,7 +311,7 @@ export function rivals(hero,image,engine,cells,island) {
     }
     for(let i=splashes.length-1;i>=0;i--){
       const shot=splashes[i],{origin,x,z}=shot;
-      const age=shot.age+=state.dt;
+      const age=shot.age+=(port.busy?0:state.dt);
       if(age>.86){splashes.splice(i,1);continue;}
       const y=water(x,z,t,6);
       if(age<0)trail(flying++).draw(origin,{x,y,z},1+age/.28,.51,27+i%5,1.22);
@@ -313,7 +322,8 @@ export function rivals(hero,image,engine,cells,island) {
       }
     }
     debris.instanceMatrix.needsUpdate=true;
-    allies.advance(t,state,camera,ship,sample,add,hits);
+    allies.advance(t,state,camera,ship,sample,add,hits,port.busy);
+    if(port.busy){hits.length=0;return;}
     hits.sort((a,b)=>a.depth-b.depth);
     project(camera,t,water);
     const h=pick(pointer);

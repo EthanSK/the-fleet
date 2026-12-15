@@ -54,7 +54,7 @@ export function halfBeam(x){
 export function bowWash(texture){
   const n=125,m=20,point=new Vector3();
   const mat=new ShaderMaterial({
-    uniforms:{clock:{value:0},cells:{value:texture},night:{value:0}},
+    uniforms:{clock:{value:0},cells:{value:texture},night:{value:0},wake:{value:1}},
     side:DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,
     vertexShader:`
       varying vec2 st;
@@ -69,7 +69,7 @@ export function bowWash(texture){
       varying vec2 st;
       varying float light;
       uniform sampler2D cells;
-      uniform float clock,night;
+      uniform float clock,night,wake;
       void main(){
         vec2 u=vec2(st.x-.48*clock,st.y-.69*clock);
         u.x+=.017*sin(u.y*19.-u.x*24.)+.012*cos(u.x*45.+clock);
@@ -91,7 +91,7 @@ export function bowWash(texture){
         vec3 foam=mix(vec3(.11,.55,.59),vec3(.95,.945,.89),clamp(1.54*fray+.29*st.y,0.,1.));
         foam*=.87+.21*mist;
         foam*=mix(vec3(1.),vec3(.41,.83,1.12),night);
-        gl_FragColor=vec4(foam,opacity*min(1.,light));
+        gl_FragColor=vec4(foam,wake*opacity*min(1.,light));
         ${paint}
       }`
   });
@@ -137,6 +137,7 @@ export function bowWash(texture){
     meshes:[port.mesh,starboard.mesh],
     advance(time,ship,f,level=surface){
       mat.uniforms.clock.value=time;
+      mat.uniforms.wake.value=f.cove.wash;
       mat.uniforms.night.value=f.night;
       port.advance(time,ship,f,level);
       starboard.advance(time,ship,f,level);

@@ -5,7 +5,7 @@ import { watchWater, chooseSea, fetchFlagship } from '../../docs/water.js';
 import { fable } from './fable.js';
 import { seabed } from './seabed.js';
 import { canyon } from './canyon.js';
-import { DirectionalLight, FogExp2, Group, HemisphereLight, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { DirectionalLight, FogExp2, Group, HemisphereLight, PerspectiveCamera, Raycaster, Scene, Vector3 } from 'three';
 import { loadFleet, loadDive } from './ocean.js';
 import { wildlife } from './wildlife.js';
 import { crossings } from './breach.js';
@@ -15,10 +15,10 @@ import { animal, installFauna } from './fauna.js';
 import { animated } from './garden.js';
 import { lineOfSight, masked, marker } from './sight.js';
 import { firelight } from './fire.js';
-import { shoreline } from './cutaway.js';
+import { cutaway, shoreline, waterglass } from './cutaway.js';
 import { tempestSea } from './tempest-sea.js';
 import { driftJelly } from './swimming.js';
-import { crossing, harbour } from './island.js';
+import { crossing, harbour, harbourView } from './island.js';
 import { defence, shieldPatch, sparks, intercept } from './squadron.js';
 import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -348,12 +348,13 @@ test('The island is optional, reversible mid-voyage and only opens after docking
   trip.toggle();
   assert.deepEqual(trip.tick(1.6),offshore);
   trip.toggle();
-  const dock=trip.tick(5.39);
+  assert.equal(trip.tick(5.4).open,0);
+  const dock=trip.tick(6.59);
   assert.equal(dock.near,1);
   assert.equal(dock.open,0);
   assert.equal(trip.tick(2.1).reveal,1);
   trip.toggle();
-  assert.deepEqual(trip.tick(5),offshore);
+  assert.deepEqual(trip.tick(6),offshore);
   assert.equal(trip.busy,false);
 });
 
@@ -739,7 +740,9 @@ test('Select an escort and fire without advancing time or leaving the current wo
     querySelectorAll(){return [];},appendChild(){},contains(){return true;}
   });
   const engine=helm();
-  const game=rivals({querySelector:()=>deck},null,engine);
+  const island=await glb('island');
+  const game=rivals({querySelector:()=>deck},null,engine,undefined,Promise.resolve(island));
+  await Promise.resolve();
   const {ship}=flagship();
   const camera=new PerspectiveCamera(42,2,.5,4000);
   camera.position.set(40,9,22);camera.lookAt(0,5,0);
@@ -763,6 +766,28 @@ test('Select an escort and fire without advancing time or leaving the current wo
   buttons.get('[data-fire]').dispatchEvent(new Event('click'));
   assert.equal(f.game.targets[0].bursts[1].origin.friend,2);
   assert.deepEqual(first.origin,retained);
+  const hulls=f.hulls.slice();
+  assert.equal(hulls.length,3);
+  const dock=buttons.get('.landfall'),age=first.age;
+  dock.dispatchEvent(new Event('click'));
+  let tSea=0;
+  for(const dt of [3,6,5,1,3]){
+    f.dt=dt;
+    if(tSea===14){
+      assert.equal(buttons.get('.hint').textContent,'Treasure found');
+      dock.dispatchEvent(new Event('click'));
+    }
+    game.prepare(f);
+    game.advance(tSea+=dt,f,camera,ship,()=>{});
+    assert.equal(first.age,age);
+    for(const hull of hulls){
+      assert.ok(f.hulls.includes(hull));
+      for(let node=hull;node;node=node.parent)assert.ok(node.visible);
+    }
+  }
+  f.dt=2;
+  game.prepare(f);
+  assert.ok(first.age>age);
   game.pause(true);
   game.prepare(f);
   buttons.get('[data-fire]').dispatchEvent(new Event('click'));
@@ -927,14 +952,75 @@ test('The exported island opens its own chest at the jetty and resets on casting
   tick(27);
   assert.equal(click.textContent,'Turn back');
   assert.equal(Math.abs(lid.rotation.x),0);
-  tick(51);
+  tick(117);
   assert.equal(click.textContent,'Cast off');
   assert.equal(hint.textContent,'Treasure found');
   assert.ok(lid.rotation.x<-1.4);
   assert.equal(frame.cove.reveal,1);
   click.dispatchEvent(new Event('click'));
-  tick(39);
+  tick(57);
   assert.equal(dock.busy,false);
+  assert.equal(click.hidden,false);
+  assert.equal(click.textContent,'Sail to island');
   assert.equal(Math.abs(lid.rotation.x),0);
   assert.equal(frame.cove.reveal,0);
+});
+
+test('Docking clears the flagship sails on the way in, on both drag stops and on the way out',async()=>{
+  installFlagship(await glb('flagship'));
+  const {ship}=flagship();
+  const ray=new Raycaster(),target=new Vector3(),direction=new Vector3();
+  for(const orbit of [-1.42,0,1.42]){
+    const camera=new PerspectiveCamera(46,1.8,.1,350);
+    const trip=crossing();
+    trip.toggle();
+    for(const dt of [7,1,1,1,1,1,2,1,.3,.4,.4,.4]){
+      if(!trip.busy)break;
+      const cove=trip.tick(dt);
+      cove.orbit=orbit;
+      camera.position.set(36,9,19);
+      camera.lookAt(0,4,0);
+      ship.position.set(0,-.5,0);
+      harbourView(camera,{cove,distance:Math.hypot(36,19)},ship);
+      assert.ok(camera.position.toArray().every(Number.isFinite));
+      if(cove.visit>.6){
+        target.set(cove.x+16,4.46,cove.z);
+        ray.set(camera.position,direction.subVectors(target,camera.position).normalize());
+        ray.far=camera.position.distanceTo(target);
+        assert.equal(ray.intersectObject(ship,true).length,0);
+      }
+      if(cove.reveal===1)trip.toggle();
+    }
+  }
+});
+
+test('Partial dives reuse a narrow reflection buffer and never copy while pinned or at the top',t=>{
+  fixture(t);
+  const camera=new PerspectiveCamera(46,1.8,.1,350),edge=cutaway();
+  camera.position.set(38,17,14);
+  camera.lookAt(0,2,0);
+  const frame={cove:{x:-61,z:-68},offset:.17,distance:41};
+  const copies=[];
+  const renderer={
+    getDrawingBufferSize:v=>v.set(2880,1800),
+    copyFramebufferToTexture:tex=>copies.push(tex)
+  };
+  function scroll(y,pinned=false){
+    window.scrollY=y;
+    edge.advance(0,1440,900,{...frame,battle:pinned},camera,()=>0);
+    if(edge.mesh.visible)edge.mesh.onBeforeRender(renderer);
+  }
+  scroll(0);scroll(340,true);
+  assert.equal(copies.length,0);
+  scroll(18);
+  assert.ok(waterglass.z>0&&waterglass.z<212);
+  scroll(310);
+  assert.equal(waterglass.z,212);
+  assert.equal(copies.length,2);
+  assert.equal(copies[0],copies[1]);
+  assert.equal(copies[0].image.width,2880);
+  assert.ok(copies[0].image.height>=2*(.89*212+64));
+  assert.ok(copies[0].image.height<1800*.3);
+  scroll(0);
+  assert.equal(waterglass.z,0);
 });

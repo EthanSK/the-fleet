@@ -213,12 +213,12 @@ export function tempestSky(storm, noise, sunAz) {
     sunCap: {value: 1}, res: {value: new Vector2(1, 1)}, boltPower: {value: 0}
   };
   const material = new ShaderMaterial({
-    uniforms, side: BackSide, depthTest: false, depthWrite: false,
+    uniforms, side: BackSide, depthWrite: false,
     vertexShader: `
       varying vec3 vDir;
       void main() {
         vDir = position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww;
       }`,
     fragmentShader: SKY + `
       uniform float sunCap;
@@ -229,7 +229,9 @@ export function tempestSky(storm, noise, sunAz) {
   const dome = new Mesh(sphere, material);
   dome.scale.setScalar(1500);
   dome.frustumCulled = false;
-  dome.renderOrder = -1000;
+  // Draw the sky at the far plane after the opaque fleet and sea so
+  // covered pixels can fail the depth test before running the sky shader. — GPT-6.3 Astra
+  dome.renderOrder = 1000;
   const envDome = new Mesh(sphere, material);
   envDome.scale.setScalar(50);
   envDome.frustumCulled = false;

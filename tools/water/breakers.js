@@ -31,7 +31,7 @@ export function breakers(storm,cells) {
     sun:{value:.668},polar:{value:0},gust:{value:0}
   };
   const skyPlane=new Mesh(new PlaneGeometry(2,2),new ShaderMaterial({
-    uniforms,depthTest:false,depthWrite:false,
+    uniforms,depthWrite:false,
     vertexShader:`
       varying vec2 at;
       void main(){ at=uv;gl_Position=vec4(position.xy,1.,1.); }`,
@@ -107,7 +107,7 @@ export function breakers(storm,cells) {
       }`
   }));
   skyPlane.frustumCulled=false;
-  skyPlane.renderOrder=-100;
+  skyPlane.renderOrder=1000;
   const funnels=landfall(uniforms);
   skyPlane.add(...funnels);
   const water=new ShaderMaterial({

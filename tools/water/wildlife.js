@@ -52,6 +52,11 @@ export function wildlife(cells){
       const time=t-arrival+(whale?1.25-i*1.94:(i-2)*.43+.212);
       const u=cycle(time,period),index=Math.floor(time/period);
       const breach=whale?3.38:2.11;
+      // A whale landing at the old open-water coordinates would come
+      // through the beach. Finish any jump underway, then wait for open
+      // water to start the next one. Never resume halfway through a jump.
+      if(whale&&arcs[i]?.index!==index&&f.cove?.near>.01)arcs[i]={index,skip:true};
+      if(arcs[i]?.index===index&&arcs[i].skip){body.visible=false;continue;}
       body.visible=u<breach;
       if(!body.visible&&u>breach+2)continue;
       const r=whale?(i===0?4.33:3.31):1.23;

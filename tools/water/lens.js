@@ -37,7 +37,8 @@ export function lens(renderer,underwater=false){
         vec2 uv=at;
         ${underwater?`
         float immersion=0.,reflection=0.;
-        if(glass.z>1. && glass.w>-.34 && glass.w<1.){
+        if(glass.z>1. && glass.w<1. && (at.y-glass.w)*viewport<glass.z+6.
+           && (at.y-glass.w)*viewport> -240.){
           float depth=profile(at.x)*glass.z-(at.y-glass.w)*viewport;
           if(depth> -6. && depth<240.){
             immersion=exp(-max(0.,depth)/78.)*(1.-smoothstep(145.,240.,depth));
@@ -49,7 +50,7 @@ export function lens(renderer,underwater=false){
         }`:''}
         vec3 rgb=texture2D(source,uv).rgb;
         ${underwater?`
-        rgb*=mix(vec3(1.),vec3(.39,.53,.56),immersion);
+        rgb*=mix(vec3(1.),vec3(.26,.35,.39),immersion);
         rgb+=vec3(.038,.092,.098)*reflection;
         `:''}
         // Soften the brightest reflections without greying the blacks.

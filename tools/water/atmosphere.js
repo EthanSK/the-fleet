@@ -92,12 +92,13 @@ export function atmosphere() {
       }`
   });
   const mesh=new Points(g,mat);mesh.frustumCulled=false;mesh.renderOrder=3;
-  let index=0;
+  let index=0,strength=1;
   function add(x,y,z,r,kind,a,seed) {
-    if(index>=count || a<=0)return;
-    pos.setXYZ(index,x,y,z);style.setXYZW(index++,r,kind,a,seed);
+    if(!mesh.visible || index>=count || a<=0)return;
+    pos.setXYZ(index,x,y,z);style.setXYZW(index++,r,kind,a*strength,seed);
   }
   function flush(pixels) {
+    if(!mesh.visible)return;
     scale.value=pixels;
     g.setDrawRange(0,index);
     for(const attr of [style,pos]){
@@ -114,6 +115,7 @@ export function atmosphere() {
   const anchor=new Vector3();
   function advance(t,ship,state) {
     const {tier,dt,impact,gust=0}=state;
+    strength=state.cove.spray;
     ship.updateMatrixWorld();
     for(let i=0;i<[4930,3440,2190][tier];i++) {
       const p=spray[i],smoke=i<116, bow=i%4!==0;

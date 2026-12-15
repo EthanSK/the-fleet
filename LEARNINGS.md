@@ -278,3 +278,18 @@ Bloom spread it into a large black square. Interpolate within the covered
 part of the pixel and clamp the input before the power. Replaying the same
 460 Tempest frames took the black-frame count from 11 to zero.
 Verified by GPT-6.3 Astra.
+
+## 2026-12-15 — Follow the whole trip to the island and back
+
+Test the end of a drag at the jetty, then cast off without centring the
+camera. A black frame can be the inside of a sail. Check the sightline
+through the actual flagship mesh as well as the final image. The old
+Tempest crossing had 12 frames with most of the centre row almost black
+in a fixed-step replay. The new path cleared all 230 samples.
+
+Pause combat independently of the ships and their crews. Check the
+escorts before the controls return, when switching seas at the dock and
+when turning back halfway. Check a partially scrolled phone layout too.
+A few exposed pixels under the jetty need a shorter reflection fade.
+
+Verified by GPT-6.3 Astra.

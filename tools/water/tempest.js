@@ -94,7 +94,7 @@ export function createTempest(canvas, renderer, storm, battle, cells) {
       const k = a * r * (kind - 2.6);
       heat.x += x * k; heat.y += y * k; heat.z += z * k; heat.w += k;
     }
-    spray.add(x, y, z, r, kind, a, seed);
+    if (spray.mesh.visible) spray.add(x, y, z, r, kind, a, seed);
   };
 
   let seed = 17;
@@ -229,7 +229,8 @@ export function createTempest(canvas, renderer, storm, battle, cells) {
       camera.position.set(cx, eye, cz);
       camera.lookAt(0, look, 0);
       harbourView(camera,f,boat);
-      spray.mesh.visible=f.cove.calm<.72;
+      spray.uniforms.sprayStrength.value=f.cove.spray;
+      spray.mesh.visible=f.cove.spray>0;
       const weather = sky.update(t, camera, {gap: 13 - 6 * fury});
       shake = max(shake * exp(-dt * 4.5), weather.thunder * .9);
       if (shake > .002) {
@@ -243,24 +244,28 @@ export function createTempest(canvas, renderer, storm, battle, cells) {
 
       // Water torn from the stem, the wheels and the crests; smoke and steam.
       const {immersion, closing} = motion;
-      spray.bow(boat, sea, t, dt, min(1.6, .35 + max(0, immersion) * .45 + max(0, closing) * .1));
-      spray.paddles(boat, dt, .85);
-      spray.funnels(boat, t, dt);
-      if (slamNow) {
-        spray.slam(boat, sea, t, slamNow);
-        at.set(-9.5, 0, 0);
-        boat.localToWorld(at);
-        sea.slam(at.x, at.z, t, .7 + .4 * slamNow);
+      if (spray.mesh.visible) {
+        spray.bow(boat, sea, t, dt, min(1.6, .35 + max(0, immersion) * .45 + max(0, closing) * .1));
+        spray.paddles(boat, dt, .85);
+        spray.funnels(boat, t, dt);
+        if (slamNow) {
+          spray.slam(boat, sea, t, slamNow);
+          at.set(-9.5, 0, 0);
+          boat.localToWorld(at);
+          sea.slam(at.x, at.z, t, .7 + .4 * slamNow);
+        }
+        spray.spindrift(sea, t, camera.position, fx, fz, tan(PI * camera.fov / 360) * aspect * 1.1);
+        volleys(f.game);
       }
-      spray.spindrift(sea, t, camera.position, fx, fz, tan(PI * camera.fov / 360) * aspect * 1.1);
-      volleys(f.game);
       if (!life && hasFauna()) life = distantBreach(scene, sea, spray);
       life?.(t, camera);
 
       heat.x = heat.y = heat.z = heat.w = 0;
       battle.advance(t, f, camera, boat, sink, sea.trim, sea.height);
-      spray.update(t, dt, camera.position, {rain: min(1, .5 + .35 * fury + .15 * f.gust), mist: .85});
-      spray.flush();
+      if (spray.mesh.visible) {
+        spray.update(t, dt, camera.position, {rain: min(1, .5 + .35 * fury + .15 * f.gust), mist: .85});
+        spray.flush();
+      } else spray.clear();
       const turn = dt > 0 ? (yaw - lastYaw) / dt * 3 : 0;
       lastYaw = yaw;
       sea.update(t, camera, aspect, {yaw, turn, cove:f.cove, hulls:f.hulls, offset:f.offset, bow: min(1.5, .35 + max(0, immersion) * .5 + slamPulse)});

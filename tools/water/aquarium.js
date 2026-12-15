@@ -21,7 +21,7 @@ function shafts(scene){
   const uniforms={clock:{value:0},depth:{value:0},aspect:{value:1},polar:{value:0},
     glass:{value:waterglass},contact:{value:contact},viewport:{value:1}};
   const light=new Mesh(new PlaneGeometry(2,2),new ShaderMaterial({
-    depthTest:false,depthWrite:false,uniforms,
+    depthWrite:false,uniforms,
     vertexShader:`
       varying vec2 v;
       void main(){ v=uv; gl_Position=vec4(position.xy,1.,1.); }`,
@@ -51,7 +51,9 @@ function shafts(scene){
         // The light ceiling follows the moving contact on the aquarium
         // glass. Its small waves converge away from the camera.
         float edge=0.;
-        if(glass.z>1.) edge=max(0.,1.-glass.w-profile(v.x)*glass.z/viewport);
+        if(glass.z>1. && glass.w<1.){
+          edge=max(0.,1.-glass.w-profile(v.x)*glass.z/viewport);
+        }
         float water=max(0.,p.y-edge);
         float d=depth+p.y;
         float sun=exp(-abs(p.x+.037*sin(.71*t))*2.4);
@@ -84,7 +86,7 @@ function shafts(scene){
         ${paint}
       }`
   }));
-  light.frustumCulled=false;light.renderOrder=-5;
+  light.frustumCulled=false;light.renderOrder=1000;
   scene.add(light);
   return uniforms;
 }

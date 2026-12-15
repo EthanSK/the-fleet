@@ -169,7 +169,7 @@ export function squadron(image,deck){
     if(!boat)return;
     return {x:boat.position.x,z:boat.position.z,y:boat.position.y+4*boat.scale.x,friend:active};
   }
-  function advance(t,f,camera,ship,sample,add,hits){
+  function advance(t,f,camera,ship,sample,add,hits,docking=false){
     allies[0]=ship;
     for(let i=0;i<2;i++){
       const escort=escorts[i],b=escort.ship;
@@ -187,6 +187,7 @@ export function squadron(image,deck){
           .08+.19*u,0,(1-u)*.73,u);
       }
     }
+    if(docking)return;
     since+=f.dt;
     for(const [i,v] of allies.entries()){
       const sc=v.scale.x;

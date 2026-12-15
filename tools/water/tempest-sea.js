@@ -303,7 +303,14 @@ export function tempestSea(shared) {
   function height(x, z, t, n = 12) {
     phasesAt(t);
     locate(x, z, n);
-    return displace(ox, oz, n).y;
+    // The horizontal solve is finished. The last pass only needs the
+    // vertical component, including when sampling every column of glass.
+    let y = 0;
+    for (let i = 0; i < n; i++) {
+      const w = waves[i];
+      y += w.A * sin((ox * w.dx + oz * w.dz) * w.k + w.phase);
+    }
+    return y;
   }
   const crestOut = {y: 0, J: 1};
   function crest(x, z, t) {

@@ -59,7 +59,7 @@ uniform vec4 flash;
 uniform float sunShow;
 uniform vec3 ambient;
 uniform vec3 fogColor;
-uniform float time;
+uniform float time, sprayStrength;
 varying vec2 vCorner;
 varying float vLen;
 varying vec4 vInfo;
@@ -68,7 +68,7 @@ void main() {
   float r = length(vec2(vCorner.x, max(abs(vCorner.y) - vLen, 0.0)));
   if (r > 1.0) discard;
   float kind = vInfo.x;
-  float alpha = vInfo.y;
+  float alpha = vInfo.y * sprayStrength;
   float seed = vInfo.z;
   float fwd = max(dot(vRay, sunDir), 0.0);
   vec3 flashC = vec3(0.62, 0.72, 1.0) * flash.w;
@@ -136,7 +136,7 @@ export function tempestSpray(shared) {
   });
   const [P, U, M] = attrs.map(a => a.array);
   geometry.instanceCount = 0;
-  const uniforms = {time: {value: 0}, ...shared};
+  const uniforms = {time: {value: 0}, sprayStrength: {value: 1}, ...shared};
   const material = new ShaderMaterial({
     uniforms, vertexShader, fragmentShader, transparent: true, depthWrite: false,
     blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,

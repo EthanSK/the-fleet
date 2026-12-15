@@ -5,18 +5,24 @@ import { flagship } from './flagship.js';
 
 const smooth=x=>x<0?0:x>1?1:x*x*(3-2*x);
 const mix=(a,b,f)=>a+(b-a)*f;
-const voyage=5.4;
+// The island is an optional detour. Sailing in takes longer than casting
+// off, and reversing at any point follows the same continuous track. — GPT-6.3 Astra
+const voyage=12;
 export function crossing(){
   let time=0,inbound=false;
   return {
     toggle(){inbound=!inbound;},
     get busy(){return inbound||time>0;},
     tick(dt){
-      time=Math.max(0,Math.min(voyage+2,time+(inbound?dt:-dt*2.1)));
+      time=Math.max(0,Math.min(voyage+2,time+(inbound?dt:-dt*2.55)));
       const near=smooth(time/(voyage-.8));
-      const visit=smooth((time-2)/3.4);
-      return {inbound,near,visit,x:mix(-61,-27,near),z:mix(-68,-6.6,near),
-        calm:smooth((time-.6)/3.1),open:smooth((time-voyage)/.75),
+      const visit=smooth((time-6)/6);
+      const x=mix(-61,-27,near),z=mix(-68,-17,near);
+      // Match the shelter in the water shaders as each ship enters the bay.
+      const calm=1-smooth((Math.hypot(x,z)-30)/32);
+      return {inbound,near,visit,x,z,calm,align:smooth((time-3)/3),
+        spray:1-smooth((calm-.32)/.4),wash:1-smooth((calm-.18)/.32),
+        open:smooth((time-voyage)/.75),
         reveal:smooth((time-voyage-.45)/1.31)};
     }
   };
@@ -25,20 +31,28 @@ export function crossing(){
 // At the berth the boom moves over the deck and down the pier. Leave
 // the weather moving, but keep the camera and hull clear of the pier.
 // The original view is recovered exactly on casting off. — GPT-6.3 Astra
+const look=new Vector3(),jetty=new Vector3();
 export function harbourView(camera,f,boat){
   const {visit,calm}=f.cove;
-  if(!calm)return;
+  if(!calm&&!visit)return;
   boat.position.y=mix(boat.position.y,-.5,calm);
   boat.rotation.x*=1-calm;
   boat.rotation.z*=1-calm;
   boat.updateMatrixWorld();
-  const a=Math.max(-.28,Math.min(.66,f.pan*.52));
+  if(!visit)return;
+  // Curve around the stern on the seaward side. The old straight path
+  // crossed the sails when the player looked around at the chest.
+  // Found and fixed by GPT-6.3 Astra.
+  const a=.34*Math.sin(f.cove.orbit);
   const eye=camera.position;
-  const look=camera.getWorldDirection(new Vector3()).multiplyScalar(f.distance).add(eye);
-  eye.x=mix(eye.x,-11+10.7*Math.cos(a),visit);
-  eye.z=mix(eye.z,-6.6+10.7*Math.sin(a),visit);
-  eye.y=mix(eye.y,7.9,visit)+Math.sin(visit*Math.PI)*15;
-  look.lerp(new Vector3(-11,4.46,-6.6),visit);
+  camera.getWorldDirection(look);
+  look.multiplyScalar(f.distance/Math.hypot(look.x,look.z)).add(eye);
+  jetty.set(f.cove.x+16,4.46,f.cove.z);
+  const arc=Math.sin(Math.PI*visit);
+  eye.x=mix(eye.x,jetty.x+10.7*Math.cos(a),visit);
+  eye.z=mix(eye.z,jetty.z+10.7*Math.sin(a),visit)-14*arc;
+  eye.y=mix(eye.y,7.9,visit)+12*arc;
+  look.lerp(jetty,visit);
   camera.lookAt(look);
   const dx=eye.x-look.x,dz=eye.z-look.z;
   f.az=Math.atan2(-dx,dz);
@@ -112,6 +126,8 @@ export function harbour(deck,asset,look){
     if(!island){p.x=p.z=-10000;return;}
     island.position.set(p.x,0,p.z);
     const label=p.inbound?(p.near===1?'Cast off':'Turn back'):'Sail to island';
+    const returning=trip.busy&&!p.inbound;
+    if(button.hidden!==returning)button.hidden=returning;
     if(button.textContent!==label)button.textContent=label;
     if(nearby!==trip.busy){
       nearby=trip.busy;

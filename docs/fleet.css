@@ -378,6 +378,7 @@ body.at-sea { --bank:clamp(348px,33vw,635px); --top:85px; }
 .hero.sailing :is(.ashore,.ashore.choosing) { cursor:default; }
 .hero.sailing .ashore :is(.command,.ship-hit), .ashore .helm > :not([data-voyage]),
 .paused .hero.sailing .deck :is(.command,.landfall:not([hidden])) { display:none; }
+body:not(.at-sea) .hero.sailing .deck.ashore .helm:not([hidden]) { display:none; }
 .hero.sailing .deck.ashore .helm:not([hidden]) { left:auto; right:12px; bottom:8%; transform:none; }
 @media(max-width:760px),(max-height:480px) {
   .hero.sailing .deck.ashore .helm:not([hidden]) { bottom:12px; }
@@ -389,7 +390,7 @@ body.at-sea { --bank:clamp(348px,33vw,635px); --top:85px; }
   .command button { font-size:11px; padding:3px 6px; gap:4px; }
   .sailing .deck:not(.ashore) .hint { top:44px; font-size:11px; }
   .sailing .deck .landfall:not([hidden]) { padding:6px 9px; font-size:11px; }
-  .sailing .deck.ashore .orders { bottom:18px; }
+  .sailing .deck.ashore .orders { bottom:36px; }
 }
 @media(max-width:350px) {
   .sailing .orders { right:4px; gap:3px; }

@@ -8,7 +8,7 @@ import { air } from './fable-air.js';
 // thunderheads, rain with its rainbow down-sun, and sheet lightning. — Claude Fable 5.2
 export function sunbreakSky(uniforms) {
   const material = new ShaderMaterial({
-    uniforms, depthTest: false, depthWrite: false,
+    uniforms, depthWrite: false,
     vertexShader: `
       uniform float cut;
       varying vec3 ray;
@@ -125,6 +125,6 @@ export function sunbreakSky(uniforms) {
   });
   const mesh = new Mesh(new PlaneGeometry(2, 2), material);
   mesh.frustumCulled = false;
-  mesh.renderOrder = -100;
+  mesh.renderOrder = 1000;
   return mesh;
 }
