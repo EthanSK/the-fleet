@@ -10,6 +10,28 @@ import select
 import signal
 import stat
 import sys
+import time
+
+STALL_SECONDS = 15 * 60
+MAX_TRANSFER_SECONDS = 6 * 60 * 60
+
+
+def stream_archive(source):
+    """Renew the stall timer after each write within one fixed limit. Found and fixed by GPT-6.3 Astra."""
+    # The recovery timeout used to stop slow copies even as bytes arrived.
+    # Bound blocked reads and writes even if the peer stays connected.
+    deadline = time.monotonic() + MAX_TRANSFER_SECONDS
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('Report transfer time limit reached')
+        signal.setitimer(signal.ITIMER_REAL, min(STALL_SECONDS, remaining))
+        data = source.read(1024 * 1024)
+        if not data:
+            break
+        sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+
 
 root, job_id = sys.argv[1:3]
 automatic_budget = int(sys.argv[3]) if len(sys.argv) == 4 else None
@@ -25,7 +47,7 @@ try:
 except BlockingIOError:
     print('@@FR ERROR recovery already active', flush=True)
     sys.exit(1)
-signal.alarm(900)
+signal.setitimer(signal.ITIMER_REAL, STALL_SECONDS)
 archive = job / 'artifacts.tar'
 roots = (job / 'meta/artifacts').read_text().splitlines()
 limit = int((job / 'meta/max-artifact-kb').read_text()) * 1024
@@ -77,9 +99,10 @@ for line in (job / 'meta/artifact-hashes').read_text().splitlines():
     print('@@FR AF ' + digest + ' ' + path.removeprefix('./'), flush=True)
 print('@@FR ARTIFACTS ' + str(size), flush=True)
 try:
-    while data := source.read(1024 * 1024):
-        sys.stdout.buffer.write(data)
-    sys.stdout.buffer.flush()
+    stream_archive(source)
+    # Give verification and cleanup their own bounded window, even when
+    # the last bytes arrived near the transfer limit. Found and fixed by GPT-6.3 Astra.
+    signal.setitimer(signal.ITIMER_REAL, STALL_SECONDS)
     if select.select([sys.stdin], [], [], 600)[0] and sys.stdin.buffer.readline(1024) in (b'ACK\n', b'ACK-PARTIAL\n'):
         source.close()
         if scratch:

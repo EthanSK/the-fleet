@@ -7,6 +7,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Transform } from 'node:stream';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { Coordinator } from '../src/service/coordinator.ts';
 import { recordRun } from '../src/service/catalog.ts';
 import { writeRun } from './helpers/serviceFixture.ts';
@@ -138,6 +139,39 @@ for (const scenario of ['verified', 'missing', 'corrupt', 'different ship', 'unf
     } finally { env.cleanup(); }
   });
 }
+
+test('a slow report renews the stall timer, with a fixed transfer deadline and a separate ACK window', async () => {
+  const { env, job, remote } = await retainedFixture();
+  const script = fileURLToPath(new URL('../remote/recover.py', import.meta.url));
+  try {
+    // Advance only the worker clock. A 12-minute write followed by another
+    // must survive the old 15-minute cutoff. Found and fixed by GPT-6.3 Astra.
+    writeFiles(remote, { 'meta/max-artifact-kb': '4096\n' });
+    writeFileSync(join(remote, 'artifacts.tar'), Buffer.alloc(3 * 1024 * 1024));
+    const probe = `
+import runpy, signal, sys, time
+ticks = iter(map(int, sys.argv.pop(1).split(',')))
+sys.argv.pop(0)
+time.monotonic = lambda: next(ticks)
+def record_timer(timer, delay):
+    assert timer == signal.ITIMER_REAL
+    print(delay, file=sys.stderr)
+signal.setitimer = record_timer
+runpy.run_path(sys.argv[0], run_name='__main__')
+`;
+    const run = (ticks: number[]) => spawnSync('python3', ['-c', probe, ticks.join(','), script, env.remoteRoot, job], {
+      input: 'NACK\n', stdio: ['pipe', 'ignore', 'pipe'], encoding: 'utf8', timeout: 5000,
+    });
+    const slow = run([0, 0, 720, 1440, 2160]);
+    assert.equal(slow.status, 0, slow.stderr);
+    assert.deepEqual(slow.stderr.trim().split('\n').map(Number), [900, 900, 900, 900, 900, 900]);
+    const expired = run([0, 0, 720, 21598, 21600]);
+    assert.equal(expired.status, 1);
+    assert.match(expired.stderr, /\n2\n[\s\S]*TimeoutError/);
+    assert.ok(existsSync(join(remote, 'artifacts.pending')));
+    assert.ok(existsSync(join(remote, 'artifacts.tar')));
+  } finally { env.cleanup(); }
+});
 
 test('truncated recovery closes and removes only its own partial; remote archive survives EOF', { timeout: 15_000 }, async () => {
   const { env, job, remote, archive } = await retainedFixture();
