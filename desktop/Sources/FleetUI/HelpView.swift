@@ -58,6 +58,7 @@ public struct FleetHelpView: View {
             .padding(32)
             .frame(maxWidth: 680, alignment: .leading)
         }
+        .windowZoom(minWidth: 380, minHeight: 380)
         .frame(minWidth: 520, minHeight: 480)
         .textSelection(.enabled)
     }

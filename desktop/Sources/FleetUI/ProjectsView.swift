@@ -186,6 +186,7 @@ struct RunProfileSheet: View {
             }
             .padding(16)
         }
+        .windowZoom(minWidth: 600, minHeight: 570)
         .frame(width: 620, height: 600)
         .task(id: worker) { await loadPlan() }
     }

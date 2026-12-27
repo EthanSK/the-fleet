@@ -24,6 +24,7 @@ public struct FleetRootView: View {
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .windowZoom(minWidth: 750, minHeight: 490)
         .sheet(item: $store.sheet) { sheet in
             switch sheet {
             case .addWorker: AddWorkerSheet(store: store)

@@ -62,6 +62,7 @@ struct AddWorkerSheet: View {
             }
             .padding(16)
         }
+        .windowZoom(minWidth: 740, minHeight: 530)
         .frame(width: 760, height: 560)
         .onAppear {
             store.pairingsWanted = true

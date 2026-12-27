@@ -26,6 +26,7 @@ public struct FleetSettingsView: View {
                     .tabItem { Label("Updates", systemImage: "arrow.down.circle") }
             }
         }
+        .windowZoom(minWidth: 580, minHeight: 560)
         .frame(width: 600, height: 590)
         .onAppear { store.settingsVisible = true }
         .onDisappear { store.settingsVisible = false }
